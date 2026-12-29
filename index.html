@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>playlist2osu · 歌单找谱</title>
+<style>
+*{box-sizing:border-box}
+body{max-width:1080px;margin:auto;padding:12px 20px;height:100dvh;display:flex;flex-direction:column;background:#15151e;color:#f7f5ff;font:15px/1.6 system-ui}
+form,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+form b{border:3px solid;border-radius:50%;background:#e55291;padding:6px 4px;font-size:16px}
+form{margin-bottom:10px}
+input,button,select{font:inherit;color:inherit;background:#252533;border:1px solid #404051;border-radius:9px;padding:7px 12px}
+input{flex:1;min-width:190px}
+button{cursor:pointer;background:#ff91bd;color:#281422;font-weight:bold;border:none}
+#pause,#resume{background:#37344c;color:white}
+.mark{display:grid;place-items:center;width:36px;height:36px;padding:0;border-radius:50%;background:transparent;color:#aaaac1}
+.mark:hover{background:#353545;color:white}
+.mark[aria-pressed=true]{background:#193d35;color:#8ae6c0}
+.mark:disabled{opacity:.5}
+.tabs{display:flex;align-items:center;flex-wrap:wrap;gap:12px;position:sticky;top:0;background:#15151e;z-index:1;border-bottom:1px solid #353545}
+.tabs button{background:none;color:#aaaac1;padding:10px 2px;border-radius:0;border-bottom:2px solid transparent}
+.tabs button[aria-pressed=true]{color:#ff9ec8;border-color:currentColor}
+@media(max-width:560px){#pager{width:100%;justify-content:center}.tabs{gap:5px;justify-content:space-between}.tabs button{font-size:14px}}
+.tabs span{display:inline-block;background:#2b2b39;padding:1px 8px;border-radius:12px;font-size:12px}
+#filter{min-width:150px;padding:6px 10px}
+#pager{margin-left:auto;display:flex;gap:6px;align-items:center}
+#pager button{padding:4px 9px;font-size:20px}
+#pager button:disabled{opacity:.3;cursor:default}
+#pager select{font-size:13px}
+#warning{color:#ffc18e}
+
+main:empty::after{display:block;text-align:center;color:#9898af;padding:34px;content:attr(data-empty)}
+article.plain{grid-template-columns:1fr 36px}
+article>small:empty{display:none}
+article>small{position:absolute;right:42px;background:#15151e;color:#ff9ec8}
+select{padding:5px}
+a{display:flex;gap:12px;align-items:center}
+img{width:80px;height:46px;object-fit:cover;border-radius:6px;background:#252533;flex:none}
+label,small,p{color:#b5b4c9}
+p{margin:8px 0 0;font-size:13px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:none}
+article{display:grid;grid-template-columns:2fr 3fr 36px;gap:12px;border-bottom:1px solid #353545;align-items:center;height:var(--row);position:relative}
+small{display:block}
+a{color:#ff9ec8;text-decoration:none}
+a:hover{text-decoration:underline}
+main{flex:1;--row:66px;min-height:var(--row)}
+article:hover{background:#1c1c28}
+article div{display:flex;align-items:center;gap:8px}
+article div,a,section,a span,small{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+a{flex:1;gap:9px}
+a span{flex:1}
+strong{font-size:13px;font-variant-numeric:tabular-nums;color:#ffda86}
+.more,dialog button{background:#292938;color:#dedbea;font-size:13px;padding:6px 9px}
+.more:hover,dialog button:hover{background:#414054}
+dialog{width:min(600px,94vw);background:#1d1d29;color:white;border:1px solid #404051;border-radius:14px}
+dialog::backdrop{background:#080811b8}
+dialog header{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+dialog header b{flex:1}
+dialog a{height:60px;border-top:1px solid #353545}
+@media(max-width:760px){
+  body{padding:8px 12px;font-size:14px}
+  form b{display:none}
+  form,nav{gap:6px}
+  form input{min-width:96px}
+  main{--row:104px}
+  article,article.plain{grid-template-columns:1fr 36px;gap:2px}
+  article div{grid-column:1/-1}
+  .mark{grid-column:2;grid-row:1}
+  img{width:54px;height:38px}
+  strong{font-size:12px}
+}
+#settings{width:min(420px,94vw);padding:22px}
+#settings form{display:grid;gap:14px;margin:0}
+#settings label,#settings input{display:block;width:100%;min-width:0}
+#settings input{margin-top:4px;color:white}
+#settings button[type=submit]{background:#ff91bd;color:#281422}
+#settings output{font-size:14px;color:#ffcd96}
+#api{font-weight:500}
+#options{width:min(490px,94vw);padding:20px}
+#options fieldset{border:0;padding:0;margin:16px 0;display:flex;flex-wrap:wrap;gap:7px}
+#options legend{margin-bottom:7px}
+#options [aria-pressed=true],#openFilters.active{color:#ffafd1;background:#49293e;box-shadow:inset 0 0 0 1px #bf648e}
+#options input{min-width:0;width:90px;flex:none}
+#options footer{display:flex;justify-content:space-between;margin-top:18px}
+#apply{background:#ff91bd;color:#281422}
+#options output{color:#ffac99}
+#sort,#openFilters{font-size:14px}
+#openFilters:disabled{opacity:.45;cursor:default}
+#targets,#range footer{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+#targets{margin-bottom:16px}
+#range footer{justify-content:space-between}
+#targets [aria-pressed=true],#increment{background:#ff91bd;color:#281422}
+#scope{max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#modes button:disabled{opacity:.4;cursor:default}
+#library section{display:flex;gap:10px;margin:10px 0}
+#library section button:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.retry{float:right;padding:3px 7px;background:none;color:#aaaac1;font-size:17px}
+.retry:hover{color:#ff91bd}
+body.busy .retry{display:none}
+</style>
+<form>
+  <b>osu!</b>
+  <input required aria-label="网易云歌单" placeholder="粘贴网易云音乐公开歌单链接或 ID">
+  <button>开始匹配</button>
+  <button type="button" class="more" id="scope">全部模式 ▾</button>
+  <button type="button" id="resume" hidden>继续匹配</button>
+  <button type="button" id="pause" hidden>暂停</button>
+</form>
+<nav>
+  <button id="openFilters" class="more">筛选</button>
+  <select id="sort" aria-label="当前分类排序">
+    <option value="">歌单顺序</option>
+    <option value="asc">最低星级 ↑</option><option value="desc">最高星级 ↓</option>
+    <option value="az">歌名 A–Z</option><option value="za">歌名 Z–A</option>
+    <option value="artist">歌手 A–Z</option><option value="plays">游玩次数 ↓</option>
+  </select>
+  <input id="filter" type="search" aria-label="筛选歌名或歌手" placeholder="搜索歌名或歌手">
+  <button class="more" id="manage">歌单</button>
+  <button id="api" class="more">API 设置</button>
+  <button id="quit" class="more">退出</button>
+</nav>
+<small id="warning" role="alert"></small>
+<p role="status"></p>
+<div class="tabs" role="group" aria-label="匹配结果">
+  <button aria-pressed="true">已找到 <span>0</span></button>
+  <button aria-pressed="false">未找到 <span>0</span></button>
+  <button aria-pressed="false">已下载 <span>0</span></button>
+  <div id="pager">
+    <button aria-label="上一页">‹</button>
+    <select aria-label="跳转到页"></select>
+    <button aria-label="下一页">›</button>
+  </div>
+</div>
+<main></main>
+<dialog>
+  <header><b>其他候选</b><button aria-label="上一组">‹</button><small></small><button aria-label="下一组">›</button><button aria-label="关闭">✕</button></header>
+  <div></div>
+</dialog>
+<dialog id="settings" aria-label="osu! API 设置">
+  <header><b>osu! API 设置</b><button type="button" aria-label="关闭设置">✕</button></header>
+  <form autocomplete="off">
+    <small>在 <a style="display:inline" href="https://osu.ppy.sh/home/account/edit" target="_blank" rel="noreferrer">osu! 账户设置</a> 创建 OAuth 应用，回调地址留空。</small>
+    <label>Client ID<input id="client" inputmode="numeric" pattern="[1-9][0-9]{0,12}" required></label>
+    <label>Client Secret<input id="secret" type="password" autocomplete="new-password" required></label>
+    <small>验证成功后，凭据将以明文保存在程序旁的 data/settings.json。请勿分享该文件。</small>
+    <output></output>
+    <button type="button" id="forget">清除凭据</button>
+    <button type="submit">验证并保存</button>
+  </form>
+</dialog>
+<dialog id="options">
+  <header><b>筛选当前分类</b><button aria-label="取消筛选设置">✕</button></header>
+  <small>可多选，留空表示不限。只显示符合条件的难度。</small>
+  <fieldset id="modes"><legend>模式</legend></fieldset>
+  <fieldset id="states"><legend>状态</legend></fieldset>
+  <fieldset><legend>星级范围 ★</legend>
+    <input id="low" type="number" min="0" step="0.01" placeholder="最低" aria-label="最低星级"> 至
+    <input id="high" type="number" min="0" step="0.01" placeholder="最高" aria-label="最高星级">
+  </fieldset>
+  <output></output>
+  <footer><button id="clear">重置</button><button id="apply">应用筛选</button></footer>
+</dialog>
+<dialog id="range">
+  <header><b>搜索范围</b><button aria-label="关闭搜索范围">✕</button></header>
+  <small>可多选，留空搜索全部模式。指定多个模式会分别请求。列表筛选只影响显示。</small>
+  <div id="targets"></div>
+  <small>增量更新会同步歌单顺序和移除的歌曲，复用已查过的结果。想查新发布的谱面时，可全量重查。</small>
+  <footer><button id="full">全量重查</button><button id="increment">增量更新</button></footer>
+</dialog>
+<dialog id="library">
+<header><b>本地歌单</b><button aria-label="关闭歌单">✕</button></header>
+<div></div>
+<small>删除歌单会保留共享谱面缓存和下载标记。</small>
+</dialog>
+<script>
+const $ = s => document.querySelector(s)
+const info = $('p'), button = $('button')
+const settings = $('#settings'), api = $('#api'), message = $('#settings output')
+let configured = false
+function apiStatus(saved) {
+  configured = saved
+  api.textContent = saved ? 'API 设置' : '配置 API'
+  api.title = saved ? '已配置，点击更换凭据' : '填写 osu! 应用凭据'
+}
+fetch('/settings').then(async res => {
+  if (!res.ok) throw Error()
+  apiStatus((await res.json()).configured)
+}).catch(() => { api.textContent = '请重启服务' })
+api.onclick = () => {
+  message.textContent = configured ? '已配置。如需更换，请重新填写两项。' : ''
+  settings.showModal()
+}
+$('#settings header button').onclick = () => settings.close()
+settings.onclose = () => $('#settings form').reset()
+$('#settings form').onsubmit = async event => {
+  event.preventDefault()
+  const submit = event.submitter || $('#settings button[type=submit]')
+  submit.disabled = true
+  message.textContent = '正在验证授权和谱面搜索…'
+  try {
+    const res = await fetch('/settings', {method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:$('#client').value.trim(),secret:$('#secret').value.trim()})})
+    if (!res.ok) {
+      message.textContent = [400,401,403].includes(res.status) ? '验证失败，请检查两项凭据。' :
+        res.status === 429 ? '接口限流，请稍后重试。' : '未保存，请检查服务和网络（'+res.status+'）。'
+      return
+    }
+    apiStatus(true)
+    $('#settings form').reset()
+    message.textContent = '验证成功，已保存。关闭窗口即可使用。'
+  } catch { message.textContent = '无法连接本地服务，请检查服务是否运行。' }
+  finally { submit.disabled = false }
+}
+const clean = s => (s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
+const base = s => s.replace(/\s*[(（【\[].*$/, '').trim() || s
+
+function score(song, set, maps) {
+  const title = clean(song.title), short = clean(base(song.title))
+  const similarity = Math.max(...set.titles.map(t => {
+    const name = clean(t)
+    if (!name || !title) return 0
+    if (name === title) return 1
+    if (short && clean(base(t)) === short) return .91
+    return short.length >= 3 && name.includes(short) ? .68 : 0
+  }))
+  const artist = song.artists.some(a => set.artists.some(b => clean(a) && clean(b).includes(clean(a))))
+  if (!artist && similarity < 1) return 0
+  const full = maps.some(b => Math.abs(b.seconds - song.seconds) < 15)
+  return similarity * (.72 + .23 * artist + .05 * full)
+}
+
+function add(parent, tag, text = '') {
+  const el = document.createElement(tag)
+  el.textContent = text
+  parent.append(el)
+  return el
+}
+
+function downloadButton(parent, song) {
+  const mark = add(parent,'button')
+  mark.className = 'mark'
+  const error = add(parent,'small')
+  function update(saved) {
+    mark.setAttribute('aria-pressed', saved)
+    const path = saved ? 'M5 12l4 4L19 6' : 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6'
+    mark.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`
+    mark.setAttribute('aria-label', song.title + ' · 已下载')
+    mark.title = saved ? '取消下载标记' : '标记这首歌的谱面已下载'
+  }
+  update(song.downloaded)
+  mark.onclick = async () => {
+    const saved = mark.getAttribute('aria-pressed') === 'true'
+    mark.disabled = true
+    error.textContent = ''
+    try {
+      const res = await fetch('/downloaded?id=' + song.id, {method: saved ? 'DELETE' : 'PUT'})
+      if (!res.ok) throw Error()
+      song.downloaded = !saved
+      if (category(song) >= 0) rank(song)
+      show()
+      saveView()
+    } catch {
+      error.textContent = '标记保存失败，请重试'
+    } finally {
+      mark.disabled = false
+    }
+  }
+}
+
+function starRange(maps) {
+  const stars = maps.map(m => m.stars).filter(Number.isFinite)
+  if (!stars.length) return '—'
+  const min = Math.min(...stars).toFixed(2), max = Math.max(...stars).toFixed(2)
+  return (min === max ? min : min + '–' + max) + '★'
+}
+
+const modeNames = {osu:'standard',taiko:'taiko',fruits:'catch',mania:'mania'}
+const defaults = () => ({modes:[],states:[],low:'',high:'',sort:'',q:''})
+let views = [defaults(),defaults(),defaults()]
+function category(song) {
+  return song.downloaded ? 2 : !song.sets ? -1 : song.sets.length ? 0 : 1
+}
+function rank(song) {
+  const f = views[category(song)]
+  const ranged = f.low !== '' || f.high !== ''
+  const candidates = []
+  for (const set of song.sets || []) {
+    if (f.states.length && !f.states.includes(set.status)) continue
+    const maps = set.maps.filter(b => {
+      if (f.modes.length && !f.modes.includes(b.mode)) return false
+      if (!ranged) return true
+      if (!Number.isFinite(b.stars)) return false
+      const star = Number(b.stars.toFixed(2))
+      return star >= Number(f.low) && (f.high === '' || star <= Number(f.high))
+    })
+    if (!maps.length) continue
+    const ratings = maps.map(b=>b.stars).filter(Number.isFinite)
+    const value = score(song, set, maps)
+    if (value) candidates.push({set, value, min:Math.min(...ratings), max:Math.max(...ratings), stars:starRange(maps), modes:[...new Set(maps.map(b => b.mode))]})
+  }
+  const priority = c => c.value + (c.set.status === 'ranked' ? .08 : 0)
+  candidates.sort((a,b) => priority(b)-priority(a) || b.set.plays-a.set.plays)
+  song.candidates = candidates
+  song.node = null
+}
+
+function article(song) {
+  const el = document.createElement('article')
+  const title = add(el,'section',song.title)
+  const retry = add(title,'button','↻')
+  retry.className = 'retry'
+  retry.title = '重新匹配这首歌'
+  retry.onclick = () => run(true,list.scope,false,song.id)
+  title.prepend(retry)
+  add(title,'small',song.artists.join(' / '))
+  title.title = song.title + ' · ' + song.artists.join(' / ')
+  const [best, ...candidates] = song.candidates || []
+  if (!best) el.className = "plain"
+  const row = best && add(el,'div')
+  downloadButton(el,song)
+  if (!best) return el
+  function link(parent, {set, value, stars, modes}) {
+    const a = add(parent,'a')
+    const img = add(a,'img')
+    img.alt = ''
+    img.loading = 'lazy'
+    img.onerror = () => {
+      img.onerror = () => img.remove()
+      img.src = 'https://b.ppy.sh/thumb/' + set.id + 'l.jpg'
+    }
+    img.src = 'https://assets.ppy.sh/beatmaps/' + set.id + '/covers/card.jpg'
+    const caption = add(a,'span',set.artists[0] + ' – ' + set.titles[0] + ' ↗')
+    a.title = caption.textContent + ' · ' + set.creator
+    add(a,'strong',stars)
+    a.href = 'https://osu.ppy.sh/beatmapsets/' + set.id + '#' + modes[0]
+    a.target = '_blank'
+    a.rel = 'noreferrer'
+    add(caption,'small',[value < .8 ? '待确认' : '', set.creator, modes.map(m=>modeNames[m]).join(' / '), set.status].filter(Boolean).join(' · '))
+  }
+  link(row, best)
+  if (candidates.length) {
+    const more = add(row,'button','+' + candidates.length)
+    more.className = 'more'
+    more.title = '查看其他候选'
+    more.onclick = () => {
+      const dialog = $('dialog'), body = $('dialog div')
+      const [prev,next,close] = dialog.querySelectorAll('button')
+      const size = Math.max(1,Math.min(8,Math.floor((innerHeight-140)/60)))
+      let start = 0
+      function draw() {
+        body.replaceChildren()
+        candidates.slice(start,start+size).forEach(c => link(body,c))
+        prev.disabled = start === 0
+        next.disabled = start+size >= candidates.length
+        $('dialog small').textContent = (start/size+1)+' / '+Math.ceil(candidates.length/size)
+      }
+      prev.onclick = () => { start -= size; draw() }
+      next.onclick = () => { start += size; draw() }
+      close.onclick = () => dialog.close()
+      draw()
+      dialog.showModal()
+    }
+  }
+  return el
+}
+
+const pause = $('#pause'), resumeButton = $('#resume'), input = $('form input')
+const main = $('main'), tabs = document.querySelectorAll('.tabs > button')
+const filter = $('#filter'), pageSelect = $('#pager select')
+function capacity() {
+  return Math.max(1,Math.floor(main.clientHeight / parseInt(getComputedStyle(main).getPropertyValue('--row'))))
+}
+let pageSize = capacity()
+new ResizeObserver(() => {
+  if(closing)return
+  const size = capacity()
+  if (size === pageSize) return
+  pages = pages.map(page => Math.floor((page-1)*pageSize/size)+1)
+  pageSize = size
+  show()
+  saveView()
+}).observe(main)
+let task, list, group = 0, pages = [1,1,1], completed = 0
+let version=0, revision=0, library={}, saving=Promise.resolve()
+function saveView() {
+  if (!list || closing) return
+  const url = '/view?id='+list.raw
+  const body = JSON.stringify({group,pages,views})
+  saving = saving.then(async()=>{
+    const res=await fetch(url,{method:'PUT',body,keepalive:true})
+    if (!res.ok) throw Error()
+  }).catch(()=>$('#warning').textContent='无法保存浏览位置，请检查 data 目录')
+}
+
+function show() {
+  const f = views[group], q = clean(f.q)
+  const n = f.modes.length + f.states.length + Number(f.low !== '' || f.high !== '')
+  openFilters.classList.toggle('active', !!n)
+  openFilters.textContent = n ? '筛选 · '+n : '筛选'
+  openFilters.disabled = group === 1
+  const groups = [[],[],[]]
+  for (const song of list?.songs || []) {
+    const i = category(song)
+    if (i >= 0) groups[i].push(song)
+  }
+  const total = groups[group].length
+  groups[group] = groups[group].filter(song => (!q || song.key.includes(q)) && (!n || song.candidates?.length))
+  const compare = comparators[f.sort]
+  if (compare) groups[group].sort(compare)
+  tabs.forEach((tab,i) => {
+    tab.setAttribute('aria-pressed', i === group)
+    tab.firstElementChild.textContent = i === group && total !== groups[i].length ? groups[i].length+'/'+total : groups[i].length
+  })
+  const songs = groups[group], count = Math.max(1,Math.ceil(songs.length/pageSize))
+  const page = pages[group] = Math.min(pages[group],count)
+  if (pageSelect.length !== count) {
+    pageSelect.replaceChildren()
+    for (let i=1;i<=count;i++) add(pageSelect,'option',i+' / '+count)
+  }
+  pageSelect.selectedIndex = page-1
+  pageSelect.previousElementSibling.disabled = page === 1
+  pageSelect.nextElementSibling.disabled = page === count
+  main.dataset.empty = !list ? '' : q || n ? '当前分类没有符合条件的歌曲' : ['当前筛选下暂无匹配','暂无未找到的歌曲','这张歌单还没有下载标记'][group]
+  const visible = songs.slice((page-1)*pageSize,page*pageSize)
+  const nodes = visible.map(song => song.node ||= article(song))
+  if (nodes.length !== main.children.length || nodes.some((n,i)=>main.children[i]!==n))
+    main.replaceChildren(...nodes)
+}
+function changePage(page) {
+  pages[group] = page
+  show()
+  saveView()
+}
+tabs.forEach((tab,i) => tab.onclick = () => { group = i; syncControls(); changePage(pages[i]) })
+pageSelect.onchange = () => changePage(pageSelect.selectedIndex+1)
+pageSelect.previousElementSibling.onclick = () => changePage(pages[group]-1)
+pageSelect.nextElementSibling.onclick = () => changePage(pages[group]+1)
+const options = $('#options'), openFilters = $('#openFilters'), sort = $('#sort')
+const collator = new Intl.Collator('zh-CN',{numeric:true,sensitivity:'base'})
+const comparators = {
+  az:(a,b)=>collator.compare(a.title,b.title),
+  za:(a,b)=>collator.compare(b.title,a.title),
+  artist:(a,b)=>collator.compare(a.artists[0],b.artists[0]),
+  asc:(a,b)=>(a.candidates?.[0]?.min ?? Infinity)-(b.candidates?.[0]?.min ?? Infinity),
+  desc:(a,b)=>(b.candidates?.[0]?.max ?? -Infinity)-(a.candidates?.[0]?.max ?? -Infinity),
+  plays:(a,b)=>(b.candidates?.[0]?.set.plays ?? -1)-(a.candidates?.[0]?.set.plays ?? -1)
+}
+function syncControls() {
+  filter.value = views[group].q
+  sort.value = views[group].sort
+  for (const option of sort.options)
+    option.disabled = group === 1 && ['asc','desc','plays'].includes(option.value)
+}
+filter.oninput = sort.onchange = () => {
+  Object.assign(views[group],{q:filter.value,sort:sort.value})
+  changePage(1)
+}
+function chips(id, values) {
+  return Object.entries(values).map(([key,label])=>{
+    const chip = add($(id),'button',label)
+    chip.value = key
+    chip.onclick = () => chip.ariaPressed = String(chip.ariaPressed !== 'true')
+    return chip
+  })
+}
+const modes = chips('#modes',modeNames)
+const states = chips('#states',{ranked:'Ranked',approved:'Approved',loved:'Loved',qualified:'Qualified',pending:'Pending',wip:'WIP',graveyard:'Graveyard'})
+function draft(f) {
+  for (const chip of modes) {
+    chip.disabled = !!list && !list.scope.includes(chip.value)
+    chip.ariaPressed = String(f.modes.includes(chip.value))
+  }
+  for (const chip of states) chip.ariaPressed = String(f.states.includes(chip.value))
+  $('#low').value = f.low
+  $('#high').value = f.high
+  $('#options output').textContent = ''
+}
+openFilters.onclick = () => { draft(views[group]); options.showModal() }
+$('#options header button').onclick = () => options.close()
+$('#clear').onclick = () => draft(defaults())
+$('#apply').onclick = () => {
+  const low = $('#low').value, high = $('#high').value
+  if ($('#options input:invalid') || (high !== '' && Number(low)>Number(high)))
+    return $('#options output').textContent = '请检查星级范围，最低值不能高于最高值。'
+  const selected = chips => chips.filter(c=>c.ariaPressed==='true').map(c=>c.value)
+  Object.assign(views[group],{low,high,modes:selected(modes),states:selected(states)})
+  for (const song of list?.songs || []) if (category(song) === group) rank(song)
+  options.close()
+  changePage(1)
+}
+
+function progress(status) {
+  if (!list) return
+  const {name,songs,total} = list
+  const partial = total > songs.length ? '（仅读取到 '+songs.length+'/'+total+' 首）' : ''
+  info.textContent = name + partial + ' · ' + status + ' ' + completed + '/' + songs.length
+}
+const allModes = Object.keys(modeNames), scope = $('#scope'), range = $('#range')
+const targets = chips('#targets',modeNames)
+const playlistId = raw => raw.match(/^\d+$/)?.[0] || raw.match(/(?:[?&]id=|playlist\/)(\d+)/)?.[1]
+const recordsById = new Map()
+function missing(song) {
+  const known = recordsById.get(song.id)?.covered || []
+  return list.scope.filter(m => !known.includes(m))
+}
+function loadSong(song) {
+  const record = recordsById.get(song.id)
+  const sets = (record?.sets || []).map(s => ({...s,maps:s.maps.filter(b => list.scope.includes(b.mode))})).filter(s=>s.maps.length)
+  const complete = !missing(song).length
+  song.sets = sets.length || complete ? sets : undefined
+  if (category(song) >= 0) rank(song)
+  if (complete) completed++
+}
+function scopeLabel() {
+  const selected = list?.scope || allModes
+  scope.textContent = (selected.length === 4 ? '全部模式' : selected.map(m=>modeNames[m]).join(' + '))+' ▾'
+  scope.title = '搜索范围 · '+scope.textContent
+}
+scope.onclick = () => {
+  for (const chip of targets) chip.ariaPressed = String(!!list && list.scope.length < 4 && list.scope.includes(chip.value))
+  $('#increment').textContent = button.textContent
+  range.showModal()
+}
+$('#range header button').onclick = () => range.close()
+$('#increment').onclick = $('#full').onclick = event => {
+  if (!$('form').checkValidity()) { range.close(); $('form').reportValidity(); return }
+  const selected = targets.filter(c=>c.ariaPressed==='true').map(c=>c.value)
+  const full = event.currentTarget.id === 'full'
+  if (full && list && !confirm('重新搜索所选模式下的全部歌曲？成功后会更新共享缓存，下载标记会保留。')) return
+  range.close()
+  if (!configured) return api.click()
+  run(false,selected.length ? selected : allModes,full)
+}
+function controls() {
+  scope.disabled = input.disabled = $('#manage').disabled = !!task
+  document.body.classList.toggle('busy',!!task)
+  pause.hidden = !task
+  const same = list && playlistId(input.value.trim()) === list.raw
+  button.textContent = task ? '停止' : same ? '增量更新' : '开始匹配'
+  resumeButton.hidden = !!task || !same || completed === list.songs.length
+}
+input.oninput = controls
+async function command(url,data,method='POST') {
+  try {
+    await saving
+    const res=await fetch(url,{method,body:JSON.stringify(data)})
+    if (!res.ok) throw Error(res.status===409?'请等待当前任务完成':res.status===401?'请先配置 API':'操作失败，请检查本地服务和数据目录')
+    await poll()
+    return true
+  } catch(e){ info.textContent=e.message; return false }
+}
+let timer, chain=Promise.resolve(), closing=false
+function poll(){
+  chain=chain.then(refresh).catch(()=>{info.textContent='无法读取进度，请检查本地服务和数据目录'})
+  return chain
+}
+async function refresh(){
+  clearTimeout(timer)
+  if(closing)return
+  try {
+    const res=await fetch('/state?v='+version+'&since='+revision)
+    if(!res.ok)throw Error()
+    const s=await res.json()
+    library=s.library
+    task=s.busy
+    pause.textContent=s.paused?'继续':'暂停'
+    const changed=version!==s.version
+    if(changed){
+      recordsById.clear()
+      list=s.list?.raw?s.list:null
+      if(list)input.value=list.raw
+      group=s.view?.group??0
+      pages=s.view?.pages||[1,1,1]
+      views=s.view?.views||[defaults(),defaults(),defaults()]
+      for(const v of views)v.modes=v.modes.filter(m=>list?.scope.includes(m))
+      syncControls()
+      scopeLabel()
+    }
+    const updates=new Set()
+    for(const r of s.records||[]){recordsById.set(r.id,r);updates.add(r.id)}
+    const marked=new Set(s.marks)
+    completed=0
+    for(const song of list?.songs||[]){
+      if(changed||updates.has(song.id)||song.downloaded!==marked.has(song.id)){
+        song.downloaded=marked.has(song.id)
+        song.key=clean(song.title+song.artists.join(' '))
+        loadSong(song)
+      }else if(!missing(song).length)completed++
+    }
+    version=s.version
+    revision=s.revision
+    if(list) progress(s.status||'已恢复')
+    else info.textContent=s.status||'粘贴网易云公开歌单链接，或从「歌单」打开已保存的列表。'
+    button.disabled=false
+    controls()
+    show()
+  } finally {
+    if(!closing)timer=setTimeout(poll,task?650:5000)
+  }
+}
+button.disabled=true
+poll()
+function run(continuing,selected=list?.scope||allModes,full=false,one=0){
+  if(task)return
+  if(!configured)return api.click()
+  const id=continuing?list.raw:playlistId(input.value.trim())
+  if(!id)return info.textContent='请输入歌单 ID 或含 ID 的链接'
+  command('/start?id='+id,{scope:selected,refresh:!continuing,full,one})
+}
+resumeButton.onclick=()=>run(true)
+pause.onclick=()=>command('/pause')
+$('form').onsubmit=e=>{e.preventDefault();if(task)command('/stop');else run(false)}
+const lib=$('#library')
+$('#library header button').onclick=()=>lib.close()
+$('#manage').onclick=()=>{
+  const box=$('#library div')
+  box.replaceChildren()
+  if(!Object.keys(library).length)box.textContent='还没有保存的歌单'
+  for(const [id,name] of Object.entries(library)){
+    const row=add(box,'section')
+    add(row,'button',name+' · '+id).onclick=async()=>{lib.close();await command('/open?id='+id)}
+    add(row,'button','删除').onclick=async()=>{
+      if(confirm('删除本地歌单「'+name+'」？')){lib.close();await command('/playlist?id='+id,undefined,'DELETE')}
+    }
+  }
+  lib.showModal()
+}
+$('#forget').onclick=async()=>{
+  if(confirm('清除本机 API 凭据？')&&await command('/settings',undefined,'DELETE')){
+    apiStatus(false);message.textContent='凭据已清除'
+  }
+}
+$('#quit').onclick=async()=>{
+  if(task&&!confirm('结束当前任务并退出？下次可以继续。'))return
+  closing=true
+  clearTimeout(timer)
+  await chain
+  await saving
+  try{
+    const res=await fetch('/quit',{method:'POST'})
+    if(!res.ok)throw Error()
+    document.body.textContent='程序已退出，可以关闭此标签页。'
+  }catch{closing=false;poll()}
+}
+</script>
+</html>

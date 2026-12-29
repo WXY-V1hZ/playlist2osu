@@ -1,0 +1,9 @@
+.env
+downloaded.json*
+osu-settings.json*
+/data/
+/dist/
+/osu-playlist
+/playlist2osu
+/playlist2osu.exe
+/OPP/

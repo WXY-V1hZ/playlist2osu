@@ -2,6 +2,8 @@
 
 导入网易云音乐公开歌单，按歌名、歌手和时长匹配 osu! 谱面。可以按模式、状态和星级筛选，查看其他候选，并标记已下载的歌曲。歌单更新后，只需补查新增歌曲和未搜索过的模式。
 
+**[下载最新版本](https://github.com/WXY-V1hZ/playlist2osu/releases/latest)** · 在 Assets 中选择对应系统和架构的文件。大多数 Windows 电脑选 `windows-amd64.exe`，Apple 芯片的 Mac 选 `macos-arm64`，Intel Mac 选 `macos-amd64`。Linux 和 macOS 下载后可用 `chmod +x 文件名` 添加执行权限。
+
 把对应系统的可执行文件放到可写的独立目录，运行后自动打开本机浏览器。无需安装 Go、Node.js 或数据库。请只分发可执行文件。Windows 和 macOS 版未做发布者签名或公证。
 
 ## 首次使用

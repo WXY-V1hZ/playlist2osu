@@ -181,10 +181,6 @@ function apiStatus(saved) {
   api.textContent = saved ? 'API 设置' : '配置 API'
   api.title = saved ? '已配置，点击更换凭据' : '填写 osu! 应用凭据'
 }
-fetch('/settings').then(async res => {
-  if (!res.ok) throw Error()
-  apiStatus((await res.json()).configured)
-}).catch(() => { api.textContent = '请重启服务' })
 api.onclick = () => {
   message.textContent = configured ? '已配置。如需更换，请重新填写两项。' : ''
   settings.showModal()
@@ -211,22 +207,6 @@ $('#settings form').onsubmit = async event => {
   finally { submit.disabled = false }
 }
 const clean = s => (s || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
-const base = s => s.replace(/\s*[(（【\[].*$/, '').trim() || s
-
-function score(song, set, maps) {
-  const title = clean(song.title), short = clean(base(song.title))
-  const similarity = Math.max(...set.titles.map(t => {
-    const name = clean(t)
-    if (!name || !title) return 0
-    if (name === title) return 1
-    if (short && clean(base(t)) === short) return .91
-    return short.length >= 3 && name.includes(short) ? .68 : 0
-  }))
-  const artist = song.artists.some(a => set.artists.some(b => clean(a) && clean(b).includes(clean(a))))
-  if (!artist && similarity < 1) return 0
-  const full = maps.some(b => Math.abs(b.seconds - song.seconds) < 15)
-  return similarity * (.72 + .23 * artist + .05 * full)
-}
 
 function add(parent, tag, text = '') {
   const el = document.createElement(tag)
@@ -266,10 +246,9 @@ function downloadButton(parent, song) {
   }
 }
 
-function starRange(maps) {
-  const stars = maps.map(m => m.stars).filter(Number.isFinite)
-  if (!stars.length) return '—'
-  const min = Math.min(...stars).toFixed(2), max = Math.max(...stars).toFixed(2)
+function starRange(low, high) {
+  if (!Number.isFinite(low)) return '—'
+  const min = low.toFixed(2), max = high.toFixed(2)
   return (min === max ? min : min + '–' + max) + '★'
 }
 
@@ -294,8 +273,10 @@ function rank(song) {
     })
     if (!maps.length) continue
     const ratings = maps.map(b=>b.stars).filter(Number.isFinite)
-    const value = score(song, set, maps)
-    if (value) candidates.push({set, value, min:Math.min(...ratings), max:Math.max(...ratings), stars:starRange(maps), modes:[...new Set(maps.map(b => b.mode))]})
+    const min = Math.min(...ratings), max = Math.max(...ratings)
+    const full = maps.some(b => Math.abs(b.seconds - song.seconds) < 15)
+    const value = set.similarity * (.72 + .23 * set.artistMatch + .05 * full)
+    candidates.push({set, value, min, max, stars:starRange(min,max), modes:[...new Set(maps.map(b => b.mode))]})
   }
   const priority = c => c.value + (c.set.status === 'ranked' ? .08 : 0)
   candidates.sort((a,b) => priority(b)-priority(a) || b.set.plays-a.set.plays)
@@ -497,19 +478,6 @@ function progress(status) {
 const allModes = Object.keys(modeNames), scope = $('#scope'), range = $('#range')
 const targets = chips('#targets',modeNames)
 const playlistId = raw => raw.match(/^\d+$/)?.[0] || raw.match(/(?:[?&]id=|playlist\/)(\d+)/)?.[1]
-const recordsById = new Map()
-function missing(song) {
-  const known = recordsById.get(song.id)?.covered || []
-  return list.scope.filter(m => !known.includes(m))
-}
-function loadSong(song) {
-  const record = recordsById.get(song.id)
-  const sets = (record?.sets || []).map(s => ({...s,maps:s.maps.filter(b => list.scope.includes(b.mode))})).filter(s=>s.maps.length)
-  const complete = !missing(song).length
-  song.sets = sets.length || complete ? sets : undefined
-  if (category(song) >= 0) rank(song)
-  if (complete) completed++
-}
 function scopeLabel() {
   const selected = list?.scope || allModes
   scope.textContent = (selected.length === 4 ? '全部模式' : selected.map(m=>modeNames[m]).join(' + '))+' ▾'
@@ -527,7 +495,6 @@ $('#increment').onclick = $('#full').onclick = event => {
   const full = event.currentTarget.id === 'full'
   if (full && list && !confirm('重新搜索所选模式下的全部歌曲？成功后会更新共享缓存，下载标记会保留。')) return
   range.close()
-  if (!configured) return api.click()
   run(false,selected.length ? selected : allModes,full)
 }
 function controls() {
@@ -560,12 +527,12 @@ async function refresh(){
     const res=await fetch('/state?v='+version+'&since='+revision)
     if(!res.ok)throw Error()
     const s=await res.json()
+    apiStatus(s.configured)
     library=s.library
     task=s.busy
     pause.textContent=s.paused?'继续':'暂停'
     const changed=version!==s.version
     if(changed){
-      recordsById.clear()
       list=s.list?.raw?s.list:null
       if(list)input.value=list.raw
       group=s.view?.group??0
@@ -575,16 +542,22 @@ async function refresh(){
       syncControls()
       scopeLabel()
     }
-    const updates=new Set()
-    for(const r of s.records||[]){recordsById.set(r.id,r);updates.add(r.id)}
+    const updates=new Map((s.records||[]).map(r=>[r.id,r]))
     const marked=new Set(s.marks)
     completed=0
     for(const song of list?.songs||[]){
-      if(changed||updates.has(song.id)||song.downloaded!==marked.has(song.id)){
+      const update=updates.get(song.id)
+      if(changed) song.key=clean(song.title+song.artists.join(' '))
+      if(update){
+        const sets=(update.sets||[]).map(set=>({...set,maps:set.maps.filter(b=>list.scope.includes(b.mode))})).filter(set=>set.maps.length)
+        song.complete=update.complete
+        song.sets=sets.length||song.complete ? sets : undefined
+      }
+      if(update||song.downloaded!==marked.has(song.id)){
         song.downloaded=marked.has(song.id)
-        song.key=clean(song.title+song.artists.join(' '))
-        loadSong(song)
-      }else if(!missing(song).length)completed++
+        if(category(song)>=0) rank(song)
+      }
+      if(song.complete) completed++
     }
     version=s.version
     revision=s.revision
@@ -626,7 +599,7 @@ $('#manage').onclick=()=>{
 }
 $('#forget').onclick=async()=>{
   if(confirm('清除本机 API 凭据？')&&await command('/settings',undefined,'DELETE')){
-    apiStatus(false);message.textContent='凭据已清除'
+    message.textContent='凭据已清除'
   }
 }
 $('#quit').onclick=async()=>{

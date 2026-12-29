@@ -49,27 +49,47 @@ func base(s string) string {
 	}
 	return s
 }
-func matches(song Song, s Set) bool {
+
+// Match metadata is computed for the current playlist, never persisted in the shared cache.
+type candidate struct {
+	Set
+	Similarity  float64 `json:"similarity"`
+	ArtistMatch bool    `json:"artistMatch"`
+}
+
+func matchInfo(song Song, set Set) candidate {
+	c := candidate{Set: set}
 	title, short := clean(song.Title), clean(base(song.Title))
-	for _, v := range s.Titles {
+	if title == "" {
+		return c
+	}
+	for _, v := range set.Titles {
 		t := clean(v)
-		if t == "" || title == "" {
-			continue
+		switch {
+		case t == title:
+			c.Similarity = 1
+		case short != "" && short == clean(base(v)):
+			c.Similarity = max(c.Similarity, .91)
+		case len([]rune(short)) >= 3 && strings.Contains(t, short):
+			c.Similarity = max(c.Similarity, .68)
 		}
-		if t == title {
-			return true
-		}
-		if (short != "" && short == clean(base(v))) || (len([]rune(short)) >= 3 && strings.Contains(t, short)) {
-			for _, a := range song.Artists {
-				for _, b := range s.Artists {
-					if clean(a) != "" && strings.Contains(clean(b), clean(a)) {
-						return true
-					}
-				}
+	}
+	if c.Similarity == 0 {
+		return c
+	}
+	for _, a := range song.Artists {
+		name := clean(a)
+		for _, b := range set.Artists {
+			if name != "" && strings.Contains(clean(b), name) {
+				c.ArtistMatch = true
+				return c
 			}
 		}
 	}
-	return false
+	if c.Similarity < 1 {
+		c.Similarity = 0
+	}
+	return c
 }
 func missing(r Record, scope []string) []string {
 	var todo []string
@@ -178,7 +198,7 @@ func (j *Job) match(a *App, song Song, mode string) error {
 	if err != nil {
 		return err
 	}
-	if first != q && !slices.ContainsFunc(sets, func(s Set) bool { return matches(song, s) }) {
+	if first != q && !slices.ContainsFunc(sets, func(s Set) bool { return matchInfo(song, s).Similarity > 0 }) {
 		sets, err = j.search(a, q, mode)
 		if err != nil {
 			return err
@@ -206,7 +226,7 @@ func (j *Job) match(a *App, song Song, mode string) error {
 		}
 	}
 	for _, set := range sets {
-		if !matches(song, set) {
+		if matchInfo(song, set).Similarity == 0 {
 			continue
 		}
 		k := slices.IndexFunc(r.Sets, func(s Set) bool { return s.ID == set.ID })

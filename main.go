@@ -135,7 +135,7 @@ func (a *App) state(r *http.Request) any {
 	q := r.URL.Query()
 	v, _ := strconv.ParseInt(q.Get("v"), 10, 64)
 	since, _ := strconv.ParseInt(q.Get("since"), 10, 64)
-	out := map[string]any{"version": a.version, "revision": a.revision, "status": a.status, "busy": a.job != nil, "library": a.library, "marks": a.marks}
+	out := map[string]any{"configured": a.api.Secret != "", "version": a.version, "revision": a.revision, "status": a.status, "busy": a.job != nil, "library": a.library, "marks": a.marks}
 	if v != a.version {
 		since = 0
 		out["list"] = a.list
@@ -144,11 +144,23 @@ func (a *App) state(r *http.Request) any {
 			out["view"] = view
 		}
 	}
-	var records []Record
+	type update struct {
+		ID       int64       `json:"id"`
+		Complete bool        `json:"complete"`
+		Sets     []candidate `json:"sets"`
+	}
+	var records []update
 	if since < a.revision {
 		for _, s := range a.list.Songs {
 			if rec, ok := a.cache[s.ID]; ok && rec.revision > since {
-				records = append(records, rec)
+				u := update{ID: s.ID, Complete: len(missing(rec, a.list.Scope)) == 0}
+				for _, set := range rec.Sets {
+					c := matchInfo(s, set)
+					if c.Similarity > 0 {
+						u.Sets = append(u.Sets, c)
+					}
+				}
+				records = append(records, u)
 			}
 		}
 	}
@@ -201,8 +213,6 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var result any = true
 	switch r.Method + " " + r.URL.Path {
-	case "GET /settings":
-		result = map[string]bool{"configured": a.api.Secret != ""}
 	case "POST /settings", "DELETE /settings":
 		if a.job != nil {
 			w.WriteHeader(409)
@@ -373,7 +383,7 @@ func main() {
 		ln, err = net.Listen("tcp4", addr)
 		if err != nil {
 			probe := http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-			if res, e := probe.Get("http://" + addr + "/settings"); e == nil {
+			if res, e := probe.Head("http://" + addr + "/"); e == nil {
 				res.Body.Close()
 				if res.Header.Get("X-Playlist-Instance") == instanceID(dir) {
 					openBrowser("http://" + addr)

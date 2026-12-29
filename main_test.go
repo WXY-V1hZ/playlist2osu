@@ -83,7 +83,17 @@ func TestEmptyMatch(t *testing.T) {
 	if len(missing(r, modes)) > 0 {
 		t.Fatal("repeat negative result")
 	}
-	if matches(Song{Title: "Hello", Artists: []string{"Artist"}}, Set{Titles: []string{"Hello World"}, Artists: []string{"Other"}}) {
+	if matchInfo(Song{Title: "Hello", Artists: []string{"Artist"}}, Set{Titles: []string{"Hello World"}, Artists: []string{"Other"}}).Similarity != 0 {
 		t.Fatal("wrong artist")
+	}
+}
+
+func TestMatchInfo(t *testing.T) {
+	song := Song{Title: "Hello", Artists: []string{"Artist"}}
+	for title, want := range map[string]float64{"ＨＥＬＬＯ": 1, "Hello (TV)": .91, "Hello World": .68} {
+		c := matchInfo(song, Set{Titles: []string{"Hello World", title}, Artists: []string{"Artist feat. Guest"}})
+		if c.Similarity != want || !c.ArtistMatch {
+			t.Errorf("%s: %+v", title, c)
+		}
 	}
 }

@@ -156,7 +156,7 @@ type Credentials struct {
 	Secret string `json:"secret"`
 }
 type API struct {
-	Credentials
+	searchSettings
 	mu      sync.Mutex
 	token   string
 	expires time.Time
@@ -185,6 +185,9 @@ func (a *API) access(ctx context.Context) (string, error) {
 	return a.token, nil
 }
 func (a *API) search(ctx context.Context, q, mode string) ([]Set, error) {
+	if a.Source == sourceMirror {
+		return mirrorSearch(ctx, q, mode)
+	}
 	params := url.Values{"s": {"any"}, "q": {q}}
 	for i, m := range modes {
 		if m == mode {

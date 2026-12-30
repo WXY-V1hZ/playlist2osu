@@ -7,6 +7,7 @@ import (
 	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,22 +15,25 @@ import (
 )
 
 type Record struct {
-	Checked  map[string]int64 `json:"checked,omitempty"`
-	ID       int64            `json:"id"`
-	Covered  []string         `json:"covered"`
-	Sets     []Set            `json:"sets"`
+	Sources  map[string]string `json:"sources,omitempty"`
+	Checked  map[string]int64  `json:"checked,omitempty"`
+	ID       int64             `json:"id"`
+	Covered  []string          `json:"covered"`
+	Sets     []Set             `json:"sets"`
 	revision int64
 }
 type Job struct {
-	ctx                    context.Context
-	cancel                 context.CancelFunc
-	api                    *API
-	paused                 bool
-	until                  time.Time
-	streak, failed, reused int
-	reason                 string
-	aliases                aliases
-	calls                  map[string]*query
+	ctx               context.Context
+	cancel            context.CancelFunc
+	api               *API
+	paused            bool
+	until, nextSearch time.Time
+	streak, reused    int
+	started, pausedAt time.Time
+	total, processed  int
+	reason            string
+	aliases           aliases
+	calls             map[string]*query
 }
 type query struct {
 	ready chan struct{}
@@ -57,6 +61,7 @@ func base(s string) string {
 
 // Match metadata is computed for the current playlist, never persisted in the shared cache.
 type candidate struct {
+	Installed bool `json:"installed,omitempty"`
 	Set
 	Similarity float64 `json:"similarity"`
 }
@@ -156,22 +161,78 @@ func (a aliases) matchInfo(song Song, set Set) candidate {
 	return c
 }
 
-func missing(r Record, scope []string, since int64) []string {
+// Merge the two old cache directories in memory. Keep official metadata
+// for duplicate sets and add mirror difficulties only for missing modes.
+func mergeLegacy(official, mirror Record) Record {
+	r := official
+	r.ID = mirror.ID
+	r.Sources = map[string]string{}
+	if r.Checked == nil {
+		r.Checked = map[string]int64{}
+	}
+	for _, m := range mirror.Covered {
+		if !slices.Contains(r.Covered, m) {
+			r.Covered = append(r.Covered, m)
+		} else if r.Checked[m] >= mirror.Checked[m] {
+			continue
+		}
+		r.Checked[m] = mirror.Checked[m]
+		r.Sources[m] = sourceMirror
+	}
+	for _, set := range mirror.Sets {
+		i := slices.IndexFunc(r.Sets, func(s Set) bool { return s.ID == set.ID })
+		if i < 0 {
+			r.Sets = append(r.Sets, set)
+			continue
+		}
+		existing := r.Sets[i].Maps
+		for _, b := range set.Maps {
+			if !slices.ContainsFunc(existing, func(old Map) bool { return old.Mode == b.Mode }) {
+				r.Sets[i].Maps = append(r.Sets[i].Maps, b)
+			}
+		}
+	}
+	return r
+}
+
+// A hit in any selected mode is reusable across providers. For misses,
+// retry only modes last checked by the other provider. An empty source
+// checks coverage alone so prior misses remain visible while retrying.
+func missing(r Record, scope []string, since int64, source string) []string {
+	hit := source == "" || slices.ContainsFunc(r.Sets, func(s Set) bool {
+		return slices.ContainsFunc(s.Maps, func(b Map) bool { return slices.Contains(scope, b.Mode) })
+	})
 	var todo []string
 	for _, m := range scope {
-		if !slices.Contains(r.Covered, m) || r.Checked[m] < since {
+		last := r.Sources[m]
+		if last == "" {
+			last = sourceOfficial
+		}
+		if !slices.Contains(r.Covered, m) || r.Checked[m] < since || (!hit && last != source) {
 			todo = append(todo, m)
 		}
 	}
-	if len(todo) == 4 {
+	if len(todo) == len(modes) {
 		return []string{""}
 	}
 	return todo
 }
+
+// A rejected hit needs a fresh search after every source change, even when
+// its original provider is the one we are switching back to. Use the same
+// per-mode timestamps for queueing, progress and interrupted jobs.
+func (a *App) pendingModes(id int64, p Playlist) []string {
+	since := p.Since
+	if a.marks[strconv.FormatInt(id, 10)] == "wrong" {
+		since = max(since, a.api.SourceChangedAt)
+	}
+	return missing(a.cache[id], p.Scope, since, a.api.Source)
+}
+
 func (j *Job) wait(a *App) error {
 	for {
 		a.mu.Lock()
-		pause, delay := j.paused, time.Until(j.until)
+		pause, delay := j.paused, max(time.Until(j.until), time.Until(j.nextSearch))
 		a.mu.Unlock()
 		if !pause && delay <= 0 {
 			return j.ctx.Err()
@@ -205,6 +266,9 @@ func (j *Job) search(a *App, q, mode string) ([]Set, error) {
 		a.mu.Lock()
 		if c.err == nil {
 			j.streak = 0
+			if j.api.Source == sourceMirror {
+				j.nextSearch = time.Now().Add(time.Second)
+			}
 			a.mu.Unlock()
 			break
 		}
@@ -216,6 +280,9 @@ func (j *Job) search(a *App, q, mode string) ([]Set, error) {
 		j.reason = c.err.Error()
 		if e.code == 401 || e.code == 403 {
 			a.status = "授权失败，请检查 API 设置"
+			if j.api.Source == sourceMirror {
+				a.status = "镜像拒绝请求，请稍后重试或切换官方源"
+			}
 			j.cancel()
 			a.mu.Unlock()
 			break
@@ -235,6 +302,9 @@ func (j *Job) search(a *App, q, mode string) ([]Set, error) {
 		delay := time.Second << attempt
 		if limited {
 			j.reason = "接口限流"
+			if j.api.Source == sourceMirror {
+				j.reason = "镜像限流"
+			}
 			delay *= 2
 		}
 		until := time.Now().Add(max(e.retry, min(delay, 60*time.Second)))
@@ -259,7 +329,10 @@ func (j *Job) match(a *App, song Song, mode string) error {
 	var queries []string
 	if len(song.Artists) > 0 {
 		artist := base(song.Artists[0])
-		queries = append(queries, fmt.Sprintf("title=%q artist=%q", title, artist), title+" "+artist)
+		if j.api.Source != sourceMirror {
+			queries = append(queries, fmt.Sprintf("title=%q artist=%q", title, artist))
+		}
+		queries = append(queries, title+" "+artist)
 		if len(song.Aliases) > 0 && song.Aliases[0] != "" {
 			queries = append(queries, title+" "+song.Aliases[0])
 		}
@@ -267,7 +340,7 @@ func (j *Job) match(a *App, song Song, mode string) error {
 	if len(song.Titles) > 0 {
 		queries = append(queries, song.Titles[0])
 	}
-	if len(song.Artists) != 1 {
+	if len(song.Artists) != 1 || j.api.Source == sourceMirror {
 		queries = append(queries, title)
 	}
 	names := maps.Clone(j.aliases)
@@ -316,6 +389,10 @@ func (j *Job) match(a *App, song Song, mode string) error {
 			r.Sets[k] = set
 		}
 	}
+	r.Sources = maps.Clone(old.Sources)
+	if r.Sources == nil {
+		r.Sources = map[string]string{}
+	}
 	r.Checked = maps.Clone(old.Checked)
 	if r.Checked == nil {
 		r.Checked = map[string]int64{}
@@ -323,6 +400,7 @@ func (j *Job) match(a *App, song Song, mode string) error {
 	for _, m := range r.Covered {
 		if mode == "" || m == mode {
 			r.Checked[m] = time.Now().UnixMicro()
+			r.Sources[m] = j.api.Source
 		}
 	}
 	if err := a.saveRecord(r); err != nil {
@@ -333,11 +411,16 @@ func (j *Job) match(a *App, song Song, mode string) error {
 	return nil
 }
 
-func (j *Job) run(a *App, id string, scope []string, refresh, full bool, one int64) {
+func (j *Job) run(a *App, id string, scope []string, refresh bool, one int64) {
+	var before map[int64]bool
+	failed := map[int64]bool{}
 	defer func() {
 		a.mu.Lock()
 		if a.refreshAliases() != nil {
 			a.status = "别名保存失败"
+		}
+		if one == 0 && before != nil && j.ctx.Err() == nil {
+			a.lastReport = a.report(before, failed, j.reused)
 		}
 		a.job = nil
 		a.last = time.Now()
@@ -356,13 +439,22 @@ func (j *Job) run(a *App, id string, scope []string, refresh, full bool, one int
 			a.mu.Unlock()
 			return
 		}
-		if full {
-			p.Since = time.Now().UnixMicro()
-		} else if id == a.list.Raw && slices.Equal(a.list.Scope, scope) {
+		if id == a.list.Raw && slices.Equal(a.list.Scope, scope) {
 			p.Since = a.list.Since
 		}
 		p.Scope = scope
+		previous := a.list
+		if previous.Raw != id {
+			previous = Playlist{}
+			if err := read("playlists/"+id+".json", &previous); err != nil {
+				a.status = "无法读取原歌单"
+				a.mu.Unlock()
+				return
+			}
+		}
+		before = a.previousMatches(previous)
 		if err := a.selectList(p); err != nil {
+			before = nil
 			a.status = err.Error()
 			a.mu.Unlock()
 			return
@@ -372,6 +464,9 @@ func (j *Job) run(a *App, id string, scope []string, refresh, full bool, one int
 	a.mu.Lock()
 	j.aliases = a.aliases
 	p := a.list
+	if !refresh && one == 0 {
+		before = a.previousMatches(p)
+	}
 	type work struct {
 		song Song
 		todo []string
@@ -381,11 +476,10 @@ func (j *Job) run(a *App, id string, scope []string, refresh, full bool, one int
 		if one != 0 && one != song.ID {
 			continue
 		}
-		r := a.cache[song.ID]
+		todo := a.pendingModes(song.ID, p)
 		if one != 0 {
-			r = Record{}
+			todo = missing(Record{}, p.Scope, 0, j.api.Source)
 		}
-		todo := missing(r, p.Scope, p.Since)
 		if len(todo) > 0 {
 			queue <- work{song, todo}
 		} else {
@@ -393,13 +487,19 @@ func (j *Job) run(a *App, id string, scope []string, refresh, full bool, one int
 		}
 	}
 	close(queue)
-	a.status = "匹配中"
-	if full {
-		a.status = "全量重查中"
+	j.total = len(queue)
+	j.started = time.Now()
+	if j.paused {
+		j.pausedAt = j.started
 	}
+	a.status = "匹配中"
 	a.mu.Unlock()
 	var wg sync.WaitGroup
-	for range 3 {
+	workers := 3
+	if j.api.Source == sourceMirror {
+		workers = 1
+	}
+	for range workers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -407,14 +507,18 @@ func (j *Job) run(a *App, id string, scope []string, refresh, full bool, one int
 				if j.ctx.Err() != nil {
 					return
 				}
+				var err error
 				for _, mode := range w.todo {
-					if err := j.match(a, w.song, mode); err != nil {
-						a.mu.Lock()
-						j.failed++
-						a.mu.Unlock()
+					if err = j.match(a, w.song, mode); err != nil {
 						break
 					}
 				}
+				a.mu.Lock()
+				if err != nil {
+					failed[w.song.ID] = true
+				}
+				j.processed++
+				a.mu.Unlock()
 			}
 		}()
 	}
@@ -422,9 +526,12 @@ func (j *Job) run(a *App, id string, scope []string, refresh, full bool, one int
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if j.ctx.Err() == nil {
-		a.status = fmt.Sprintf("复用 %d 首 · 本次匹配完成", j.reused)
-		if j.failed > 0 {
-			a.status = fmt.Sprintf("%d 首失败（%s），可继续匹配", j.failed, j.reason)
+		a.status = "匹配完成"
+		if one != 0 {
+			a.status = "单曲重查完成"
+		}
+		if len(failed) > 0 {
+			a.status = fmt.Sprintf("%d 首失败（%s），可继续匹配", len(failed), j.reason)
 		}
 	}
 }

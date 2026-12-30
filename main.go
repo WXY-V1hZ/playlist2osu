@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -27,11 +28,16 @@ var page []byte
 var numeric = regexp.MustCompile("^[1-9][0-9]{0,17}$")
 
 type App struct {
+	lastReport        *updateReport
+	searchModes       []string
+	local             localIndex
+	scanning          bool
+	scanError         string
 	mu                sync.Mutex
 	api               *API
 	list              Playlist
 	library           map[string]string
-	marks             []int64
+	marks             map[string]string
 	aliases           aliases
 	cache             map[int64]Record
 	job               *Job
@@ -95,12 +101,15 @@ func (a *App) selectList(p Playlist) error {
 		return err
 	}
 	a.list = p
+	a.lastReport = nil
 	a.library[p.Raw] = p.Name
 	a.version++
 	return nil
 }
+func manualMark(value string) bool { return value == "download" || value == "skip" || value == "wrong" }
+
 func initApp() (*App, error) {
-	a := &App{api: &API{}, library: map[string]string{}, cache: map[int64]Record{}, marks: []int64{}, last: time.Now(), version: time.Now().UnixMilli(), quit: make(chan struct{})}
+	a := &App{api: &API{}, library: map[string]string{}, cache: map[int64]Record{}, last: time.Now(), version: time.Now().UnixMilli(), quit: make(chan struct{})}
 	for _, dir := range []string{"cache", "playlists", "views"} {
 		if e := os.MkdirAll(dir, 0700); e != nil {
 			return nil, e
@@ -108,11 +117,27 @@ func initApp() (*App, error) {
 	}
 	var current string
 	var pairs [][2]string
-	for path, v := range map[string]any{"aliases.json": &pairs, "settings.json": &a.api.Credentials, "downloaded.json": &a.marks, "current.json": &current} {
+	for path, v := range map[string]any{"search-modes.json": &a.searchModes, "song-marks.json": &a.marks, "local.json": &a.local, "aliases.json": &pairs, "settings.json": &a.api.searchSettings, "current.json": &current} {
 		if err := read(path, v); err != nil {
 			return nil, err
 		}
 	}
+	a.api.defaults()
+	if a.marks == nil {
+		a.marks = map[string]string{}
+
+		var feedback map[string]bool
+		if err := read("feedback.json", &feedback); err != nil {
+			return nil, err
+		}
+		// Only legacy flags with an unambiguous song-level meaning can be carried over.
+		for key, on := range feedback {
+			if id, ok := strings.CutPrefix(key, "ignore:"); ok && on && numeric.MatchString(id) {
+				a.marks[id] = "skip"
+			}
+		}
+	}
+	maps.DeleteFunc(a.marks, func(_ string, value string) bool { return !manualMark(value) })
 	files, _ := filepath.Glob("playlists/*.json")
 	for _, path := range files {
 		var p Playlist
@@ -123,20 +148,37 @@ func initApp() (*App, error) {
 			}
 		}
 	}
-	files, _ = filepath.Glob("cache/*.json")
-	for _, path := range files {
-		var r Record
-		if read(path, &r) == nil && r.ID > 0 {
-			a.revision++
-			r.revision = a.revision
-			a.cache[r.ID] = r
-		}
-	}
+	a.loadCache()
 	a.aliases = aliases{}
 	for _, pair := range pairs {
 		a.aliases[pair] = true
 	}
 	return a, a.refreshAliases()
+}
+
+func (a *App) loadCache() {
+	a.cache = map[int64]Record{}
+	for _, dir := range []string{"cache", "mirror-cache"} {
+		files, _ := filepath.Glob(dir + "/*.json")
+		for _, path := range files {
+			var r Record
+			if read(path, &r) != nil || r.ID <= 0 {
+				continue
+			}
+			if dir == "mirror-cache" {
+				old := a.cache[r.ID]
+				// A shared record already includes any legacy results. Never resurrect
+				// old candidates after a later single-song refresh.
+				if old.Sources != nil {
+					continue
+				}
+				r = mergeLegacy(old, r)
+			}
+			a.revision++
+			r.revision = a.revision
+			a.cache[r.ID] = r
+		}
+	}
 }
 
 func (a *App) refreshAliases() error {
@@ -160,11 +202,18 @@ func (a *App) clearCache() error {
 		return err
 	}
 	a.version++
-	for id := range a.cache {
-		if err := os.Remove(fmt.Sprintf("cache/%d.json", id)); err != nil && !os.IsNotExist(err) {
-			return err
+	defer a.loadCache()
+	a.lastReport = nil
+	for _, dir := range []string{"cache", "mirror-cache"} {
+		files, _ := filepath.Glob(dir + "/*.json")
+		for _, path := range files {
+			if !numeric.MatchString(strings.TrimSuffix(filepath.Base(path), ".json")) {
+				continue
+			}
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
-		delete(a.cache, id)
 	}
 	a.status = "已清除匹配缓存"
 	return nil
@@ -175,6 +224,13 @@ func (a *App) state(r *http.Request) any {
 	v, _ := strconv.ParseInt(q.Get("v"), 10, 64)
 	since, _ := strconv.ParseInt(q.Get("since"), 10, 64)
 	out := map[string]any{"configured": a.api.Secret != "", "version": a.version, "revision": a.revision, "status": a.status, "busy": a.job != nil, "library": a.library, "marks": a.marks}
+	out["source"] = a.api.Source
+	out["folders"] = a.local.folders
+	out["scanning"] = a.scanning
+	out["scanError"] = a.scanError
+	out["searchModes"] = a.searchModes
+	out["automatic"] = a.local.automatic()
+	out["localCount"] = len(a.local.IDs)
 	if v != a.version {
 		since = 0
 		out["list"] = a.list
@@ -186,15 +242,21 @@ func (a *App) state(r *http.Request) any {
 	type update struct {
 		ID       int64       `json:"id"`
 		Complete bool        `json:"complete"`
+		Searched bool        `json:"searched"`
 		Sets     []candidate `json:"sets"`
 	}
 	var records []update
 	if since < a.revision {
 		for _, s := range a.list.Songs {
 			if rec, ok := a.cache[s.ID]; ok && rec.revision > since {
-				u := update{ID: s.ID, Complete: len(missing(rec, a.list.Scope, a.list.Since)) == 0}
+				u := update{
+					ID:       s.ID,
+					Complete: len(a.pendingModes(s.ID, a.list)) == 0,
+					Searched: len(missing(rec, a.list.Scope, a.list.Since, "")) == 0,
+				}
 				for _, set := range rec.Sets {
 					c := a.aliases.matchInfo(s, set)
+					c.Installed = a.local.automatic() && a.local.IDs[set.ID]
 					if c.Similarity > 0 {
 						u.Sets = append(u.Sets, c)
 					}
@@ -204,7 +266,9 @@ func (a *App) state(r *http.Request) any {
 		}
 	}
 	out["records"] = records
+	out["report"] = a.lastReport
 	if j := a.job; j != nil {
+		j.progress(out)
 		out["paused"] = j.paused
 		if j.paused {
 			out["status"] = "已暂停"
@@ -214,6 +278,18 @@ func (a *App) state(r *http.Request) any {
 	}
 	return out
 }
+func validModes(scope []string) bool {
+	if len(scope) == 0 || len(scope) > len(modes) {
+		return false
+	}
+	for i, m := range scope {
+		if !slices.Contains(modes, m) || slices.Contains(scope[:i], m) {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *App) handle(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "DENY")
@@ -229,6 +305,14 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	r.Body = http.MaxBytesReader(w, r.Body, 65536)
 	dec := json.NewDecoder(r.Body)
+	if r.URL.Path == "/detect" && r.Method == "GET" {
+		json.NewEncoder(w).Encode(detectFolders())
+		return
+	}
+	if r.URL.Path == "/local" && (r.Method == "POST" || r.Method == "DELETE") {
+		a.syncLocal(w, r, dec)
+		return
+	}
 	var candidate *API
 	if r.Method == "POST" && r.URL.Path == "/settings" {
 		candidate = &API{}
@@ -236,6 +320,7 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(400)
 			return
 		}
+		candidate.Source = sourceOfficial
 		if _, err := candidate.search(r.Context(), "YOASOBI", ""); err != nil {
 			if e, ok := err.(remoteError); ok {
 				w.WriteHeader(e.code)
@@ -252,16 +337,39 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var result any = true
 	switch r.Method + " " + r.URL.Path {
-	case "POST /settings", "DELETE /settings":
+	case "POST /settings", "DELETE /settings", "PUT /source":
 		if a.job != nil {
 			w.WriteHeader(409)
 			return
 		}
-		if candidate == nil {
-			candidate = &API{}
+		if r.Method == "PUT" {
+			var source string
+			if dec.Decode(&source) != nil || (source != sourceOfficial && source != sourceMirror) {
+				w.WriteHeader(400)
+				return
+			}
+			if source == sourceOfficial && a.api.Secret == "" {
+				w.WriteHeader(401)
+				return
+			}
+			candidate = &API{searchSettings: searchSettings{Credentials: a.api.Credentials, Source: source}}
+		} else if candidate == nil {
+			candidate = &API{searchSettings: searchSettings{Source: sourceMirror}}
 		}
-		if err = save("settings.json", candidate.Credentials); err == nil {
+		changed := a.api.Source != candidate.Source
+		candidate.SourceChangedAt = a.api.SourceChangedAt
+		if changed {
+			candidate.SourceChangedAt = time.Now().UnixMicro()
+		}
+		if err = save("settings.json", candidate.searchSettings); err == nil {
 			a.api = candidate
+			if changed {
+				a.version++
+				a.status = ""
+				if a.list.Raw != "" {
+					a.status = "搜索源已切换，更新时重试未找到和匹配错误的歌曲"
+				}
+			}
 		}
 	case "GET /state":
 		result = a.state(r)
@@ -272,18 +380,46 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = save("views/"+id+".json", view)
-	case "PUT /downloaded", "DELETE /downloaded":
-		n, e := strconv.ParseInt(id, 10, 64)
-		if e != nil || n <= 0 {
+	case "PUT /manual":
+		if a.scanning {
+			w.WriteHeader(409)
+			return
+		}
+		idx := a.local
+		idx.Disabled = true
+		err = a.saveLocal(idx)
+		if err == nil {
+			a.scanError = ""
+		}
+	case "PUT /mark", "DELETE /mark":
+		if !numeric.MatchString(id) {
 			w.WriteHeader(400)
 			return
 		}
-		marks := slices.DeleteFunc(slices.Clone(a.marks), func(i int64) bool { return i == n })
-		if r.Method == "PUT" {
-			marks = append(marks, n)
+		next := maps.Clone(a.marks)
+		if r.Method == "DELETE" {
+			if next[id] == "download" && a.local.automatic() {
+				w.WriteHeader(409)
+				return
+			}
+			delete(next, id)
+		} else {
+			var value string
+			if dec.Decode(&value) != nil || !manualMark(value) || (a.local.automatic() && value == "download") {
+				w.WriteHeader(400)
+				return
+			}
+			next[id] = value
 		}
-		if err = save("downloaded.json", marks); err == nil {
-			a.marks = marks
+		if err = save("song-marks.json", next); err == nil {
+			a.marks = next
+			// Mark edits can change pending work even when cached sets are unchanged.
+			songID, _ := strconv.ParseInt(id, 10, 64)
+			if rec, ok := a.cache[songID]; ok {
+				a.revision++
+				rec.revision = a.revision
+				a.cache[songID] = rec
+			}
 		}
 	case "POST /open", "DELETE /playlist":
 		if a.job != nil || !numeric.MatchString(id) || a.library[id] == "" {
@@ -296,6 +432,7 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request) {
 				os.Remove("views/" + id + ".json")
 				if a.list.Raw == id {
 					a.list = Playlist{}
+					a.lastReport = nil
 					a.version++
 					os.Remove("current.json")
 				}
@@ -313,29 +450,32 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = a.clearCache()
+	case "PUT /search-modes":
+		var scope []string
+		if dec.Decode(&scope) != nil || !validModes(scope) {
+			w.WriteHeader(400)
+			return
+		}
+		if err = save("search-modes.json", scope); err == nil {
+			a.searchModes = scope
+		}
 	case "POST /start":
 		var opt struct {
-			Scope         []string
-			Refresh, Full bool
-			One           int64
+			Scope   []string
+			Refresh bool
+			One     int64
 		}
 		if a.job != nil {
 			w.WriteHeader(409)
 			return
 		}
-		if a.api.Secret == "" {
+		if a.api.Source == sourceOfficial && a.api.Secret == "" {
 			w.WriteHeader(401)
 			return
 		}
-		if !numeric.MatchString(id) || dec.Decode(&opt) != nil || !opt.Refresh && id != a.list.Raw || len(opt.Scope) == 0 || len(opt.Scope) > 4 {
+		if !numeric.MatchString(id) || dec.Decode(&opt) != nil || !opt.Refresh && id != a.list.Raw || !validModes(opt.Scope) {
 			w.WriteHeader(400)
 			return
-		}
-		for i, m := range opt.Scope {
-			if !slices.Contains(modes, m) || slices.Contains(opt.Scope[:i], m) {
-				w.WriteHeader(400)
-				return
-			}
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		a.job = &Job{ctx: ctx, cancel: cancel, api: a.api, calls: map[string]*query{}}
@@ -343,10 +483,10 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request) {
 		if opt.Refresh {
 			a.status = "正在读取歌单"
 		}
-		go a.job.run(a, id, opt.Scope, opt.Refresh, opt.Full, opt.One)
+		go a.job.run(a, id, opt.Scope, opt.Refresh, opt.One)
 	case "POST /pause":
 		if a.job != nil {
-			a.job.paused = !a.job.paused
+			a.job.togglePause()
 		}
 	case "POST /stop":
 		if a.job != nil {
@@ -404,17 +544,15 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--check" {
 		var api API
-		if err := read("settings.json", &api.Credentials); err != nil {
+		if err := read("settings.json", &api.searchSettings); err != nil {
 			log.Fatal(err)
 		}
-		if api.Secret == "" {
-			log.Fatal("请先通过页面配置 osu! API")
-		}
+		api.defaults()
 		sets, err := api.search(context.Background(), "YOASOBI", "")
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println("官方搜索成功，返回谱面集数量", len(sets))
+		fmt.Println(api.Source, "搜索成功，返回谱面集数量", len(sets))
 		return
 	}
 	// Lock one instance per portable directory using a loopback listener.
@@ -452,6 +590,10 @@ func main() {
 		log.Fatal(err)
 	}
 	a.origin = "http://" + ln.Addr().String()
+	if paths := a.local.folders; a.local.automatic() {
+		a.scanning = true
+		go a.updateLocal(context.Background(), paths)
+	}
 	srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Playlist-Instance", instanceID(dir))
 		a.handle(w, r)
@@ -470,7 +612,7 @@ loop:
 			break loop
 		case <-ticker.C:
 			a.mu.Lock()
-			idle := a.job == nil && time.Since(a.last) > 2*time.Minute
+			idle := !a.scanning && a.job == nil && time.Since(a.last) > 2*time.Minute
 			a.mu.Unlock()
 			if idle {
 				break loop

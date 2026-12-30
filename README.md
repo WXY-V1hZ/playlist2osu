@@ -7,29 +7,67 @@
 - 支持 standard、taiko、catch 和 mania，可按模式、状态和星级筛选
 - 按歌名、歌手、难度或游玩次数排序
 - 后台匹配，支持暂停、继续和单曲重查
-- 标记已下载的歌曲，按下载状态筛选
+- 按「已找到」「未找到」「不想玩」「已下载」分类浏览歌曲
+
+## 搜索与更新
+
+在首页切换搜索源，或打开「设置 → 搜索设置」选择搜索方式。新安装默认使用镜像，已有有效凭据且未设置搜索源时沿用官方搜索。
+
+- **镜像（osu.direct）** 可匿名搜索。程序只向镜像发送歌曲搜索词和查询参数，不发送官方凭据。镜像逐个查询，成功后至少间隔一秒，遇到限流会等待重试。镜像收录范围和多语言信息可能与官方不同。
+- **官方（osu! API）** 支持并发搜索。在「搜索设置」选择官方，输入 Client ID 和 Client Secret，点击「验证并启用官方源」。切回镜像会保留已保存的凭据。清除凭据后改用镜像。
+
+官方与镜像共享匹配缓存。切换搜索源后点击「更新」，未找到和手动标记为「匹配错误」的歌曲会用新来源重试，其他已有匹配结果的歌曲直接复用。同一来源下重复更新不会重复搜索已检查过的歌曲。新增歌曲和新选的搜索模式仍会正常匹配。匹配期间无法切换来源。
+
+在「设置 → 搜索设置」选择要匹配的模式，至少保留一种。选择会自动保存，下次开始匹配或更新歌单时生效。
+
+点击歌单输入框旁的「更新」会重新读取歌单并复用匹配缓存。当前歌单仍有待处理歌曲且搜索模式未变时，点击「更新」右侧的下拉箭头可选择「继续匹配」，跳过重新读取歌单。进度条只统计本次需要处理的歌曲，取得足够的进度数据后显示预计剩余时间。
+
+匹配完成后点击「更新摘要」，可查看本次新增歌曲、新找到谱面的歌曲和请求失败的歌曲。首次导入时所有歌曲都算新增，新增和新找到可以重叠。正常搜索但没有匹配结果不算失败。摘要只保留当前会话中当前歌单的最近一次批量结果。
+
+若要重新搜索全部歌曲，可先在「设置 → 数据管理」清除匹配缓存，再点击「更新」。清除缓存会影响所有歌单。
+
+## 管理标记
+
+每行最右侧的下拉框用于标记整首歌。标记按网易云歌曲 ID 跨歌单保存。更换候选、重新搜索和清除缓存都不会改变标记。
+
+- **已下载**集中显示当前模式下已下载的歌曲。自动模式按扫描结果分类，手动模式可在下拉框中选择「已下载」。明确标为「不想玩」或「匹配错误」的歌曲优先进入对应分类。
+- **不想玩**将整首歌移到「不想玩」。
+- **匹配错误**将整首歌移到「未找到」，保留候选供复核。换源重查后仍保留手动标记，请复核候选后再取消标记。匹配错误的歌曲始终置顶，所选排序分别在两组内生效。可按标记状态筛选「未标记」或「匹配错误」。
+- 选择「未标记」恢复默认状态。
+
+手动标记保存在 `data/song-marks.json`。切换模式保留手动标记和本地索引。自动模式下隐藏手动下载标记，关闭自动检测后恢复。手动选择新的歌曲标记会替换该歌之前的手动标记。
+
+## 本地谱面
+
+在「设置」选择「本地谱面」，开启「自动检测已下载」即可立即扫描。目录留空时自动查找，也可填写一个或两个客户端的绝对路径。扫描成功后，每次启动会在后台自动更新，运行中可点击「保存并扫描」。关闭开关后停止自动扫描，保留路径与索引。首次使用默认手动模式，已配置过扫描目录的旧版本用户沿用自动模式。
+
+- stable 读取安装目录下最新用户配置中的 `BeatmapDirectory`，默认使用 `Songs`。也可直接填写谱面目录。Windows 会检查常见安装位置，其他平台会尝试 Wine 等常见路径。
+- lazer 检查 Windows 的 `%APPDATA%/osu`、macOS 的 `~/Library/Application Support/osu` 或 Linux 的 `~/.local/share/osu` 等位置，支持 `storage.ini` 的 `FullPath`。可直接填写数据目录或 `files` 目录。扫描读取哈希文件中的谱面元数据，不查询 Realm，尚未清理的已删除文件可能仍被识别。
+
+程序按正数 `BeatmapSetID` 去重，忽略缺少有效 ID 的谱面。命中的候选显示「本地已有」。歌单所选模式内任一命中候选的匹配分达到 0.8，歌曲就会被识别为已下载。路径和索引保存在 `data/local.json`，清除索引不影响手动标记。
 
 ## 下载
 
-| v0.2.0 | x64 | ARM64 |
+| v0.3.0 | x64 | ARM64 |
 |---|---|---|
-| Windows | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-windows-amd64.exe) | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-windows-arm64.exe) |
-| Linux | [下载 x64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-linux-amd64) | [下载 ARM64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-linux-arm64) |
-| macOS | [下载 Intel 版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-macos-amd64) | [下载 Apple 芯片版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-macos-arm64) |
+| Windows | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-windows-amd64.exe) | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-windows-arm64.exe) |
+| Linux | [下载 x64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-linux-amd64) | [下载 ARM64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-linux-arm64) |
+| macOS | [下载 Intel 版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-macos-amd64) | [下载 Apple 芯片版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-macos-arm64) |
 
-将程序放在可写目录中运行，浏览器会自动打开。首次使用时，点击「配置 API」并按提示填写 osu! 应用凭据。
+将程序放在可写目录中运行，浏览器会自动打开。首次使用可直接输入歌单链接开始匹配。
 
 ## 数据存储
 
-程序仅在可执行文件同级的 `data/` 目录读写应用数据，包括配置、歌单、匹配缓存、歌手别名、下载标记和浏览偏好。所有文件均为 JSON，退出程序后即可自行查看、备份或删除。在设置中清除匹配缓存会保留已学习的歌手别名（`aliases.json`）和下载标记。浏览器和操作系统自行管理历史记录和临时文件。
+程序仅在可执行文件同级的 `data/` 目录读写应用数据，包括配置、歌单、匹配缓存、歌手别名、下载标记和浏览偏好。所有文件均为 JSON，退出程序后即可自行查看、备份或删除。在「设置 → 数据管理」中清除匹配缓存会保留已学习的歌手别名（`aliases.json`）和下载标记。浏览器和操作系统自行管理历史记录和临时文件。
 
 **`data/settings.json` 含明文 API 密钥，请勿分享。**
 
-## 本地构建
+## 测试与构建
 
 需要 Go 1.24 或更高版本，无第三方依赖。
 
 ```sh
+go test ./...
 go build -o playlist2osu .
 ```
 

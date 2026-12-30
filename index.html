@@ -85,11 +85,13 @@ dialog a{height:60px;border-top:1px solid #353545}
 #options output{color:#ffac99}
 #sort,#openFilters{font-size:14px}
 #openFilters:disabled{opacity:.45;cursor:default}
-#targets,#range footer{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-#targets{margin-bottom:16px}
-#range footer{justify-content:space-between}
-#targets [aria-pressed=true],#increment{background:#ff91bd;color:#281422}
-#scope{max-width:40%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#targets{display:flex;gap:5px;align-items:center;margin-right:auto}
+#targets button{font-size:13px;border-radius:16px;background:#292938;color:#aaaac1;padding:5px 10px}
+#targets [aria-pressed=true]{background:#49293e;color:#ffafd1;box-shadow:inset 0 0 0 1px #bf648e}
+#targets button:disabled{cursor:default}
+#actions{display:flex;align-items:center;gap:8px;width:100%;flex-wrap:wrap}
+#summary{color:#ffafd1;font-size:13px}
+#purge{margin-top:14px;width:100%}
 #modes button:disabled{opacity:.4;cursor:default}
 #library section{display:flex;gap:10px;margin:10px 0}
 #library section button:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis}
@@ -100,10 +102,16 @@ body.busy .retry{display:none}
 <form>
   <b>osu!</b>
   <input required aria-label="网易云歌单" placeholder="粘贴网易云音乐公开歌单链接或 ID">
-  <button>开始匹配</button>
-  <button type="button" class="more" id="scope">全部模式 ▾</button>
-  <button type="button" id="resume" hidden>继续匹配</button>
-  <button type="button" id="pause" hidden>暂停</button>
+  <button type="button" class="more" id="manage">歌单</button>
+  <button type="button" class="more" id="api">设置</button>
+  <button type="button" class="more" id="quit">退出</button>
+  <div id="actions">
+    <div id="targets" role="group" aria-label="搜索模式"><small>搜索模式</small></div>
+    <button type="button" class="more" id="full" hidden>全量重查</button>
+    <button type="button" id="resume" hidden>继续匹配</button>
+    <button type="button" id="pause" hidden>暂停</button>
+    <button id="start">开始匹配</button>
+  </div>
 </form>
 <nav>
   <button id="openFilters" class="more">筛选</button>
@@ -114,16 +122,13 @@ body.busy .retry{display:none}
     <option value="artist">歌手 A–Z</option><option value="plays">游玩次数 ↓</option>
   </select>
   <input id="filter" type="search" aria-label="筛选歌名或歌手" placeholder="搜索歌名或歌手">
-  <button class="more" id="manage">歌单</button>
-  <button id="api" class="more">API 设置</button>
-  <button id="quit" class="more">退出</button>
 </nav>
 <small id="warning" role="alert"></small>
 <p role="status"></p>
 <div class="tabs" role="group" aria-label="匹配结果">
   <button aria-pressed="true">已找到 <span>0</span></button>
   <button aria-pressed="false">未找到 <span>0</span></button>
-  <button aria-pressed="false">已下载 <span>0</span></button>
+  <button id="summary" hidden></button>
   <div id="pager">
     <button aria-label="上一页">‹</button>
     <select aria-label="跳转到页"></select>
@@ -135,8 +140,8 @@ body.busy .retry{display:none}
   <header><b>其他候选</b><button aria-label="上一组">‹</button><small></small><button aria-label="下一组">›</button><button aria-label="关闭">✕</button></header>
   <div></div>
 </dialog>
-<dialog id="settings" aria-label="osu! API 设置">
-  <header><b>osu! API 设置</b><button type="button" aria-label="关闭设置">✕</button></header>
+<dialog id="settings" aria-label="设置 · osu! API">
+  <header><b>设置 · osu! API</b><button type="button" aria-label="关闭设置">✕</button></header>
   <form autocomplete="off">
     <small>在 <a style="display:inline" href="https://osu.ppy.sh/home/account/edit" target="_blank" rel="noreferrer">osu! 账户设置</a> 创建 OAuth 应用，回调地址留空。</small>
     <label>Client ID<input id="client" inputmode="numeric" pattern="[1-9][0-9]{0,12}" required></label>
@@ -146,25 +151,24 @@ body.busy .retry{display:none}
     <button type="button" id="forget">清除凭据</button>
     <button type="submit">验证并保存</button>
   </form>
+  <button id="purge">清除匹配缓存</button>
 </dialog>
 <dialog id="options">
   <header><b>筛选当前分类</b><button aria-label="取消筛选设置">✕</button></header>
-  <small>可多选，留空表示不限。只显示符合条件的难度。</small>
+  <label>下载状态 <select id="downloads">
+    <option value="">全部</option><option value="no">仅未下载</option><option value="yes">仅已下载</option>
+  </select></label>
+  <div id="mapFilters">
+  <small>模式和状态可多选，留空表示不限。</small>
   <fieldset id="modes"><legend>模式</legend></fieldset>
   <fieldset id="states"><legend>状态</legend></fieldset>
-  <fieldset><legend>星级范围 ★</legend>
+  <fieldset><legend>星级范围 ★ <small>任一难度符合即可</small></legend>
     <input id="low" type="number" min="0" step="0.01" placeholder="最低" aria-label="最低星级"> 至
     <input id="high" type="number" min="0" step="0.01" placeholder="最高" aria-label="最高星级">
   </fieldset>
+  </div>
   <output></output>
   <footer><button id="clear">重置</button><button id="apply">应用筛选</button></footer>
-</dialog>
-<dialog id="range">
-  <header><b>搜索范围</b><button aria-label="关闭搜索范围">✕</button></header>
-  <small>可多选，留空搜索全部模式。指定多个模式会分别请求。列表筛选只影响显示。</small>
-  <div id="targets"></div>
-  <small>增量更新会同步歌单顺序和移除的歌曲，复用已查过的结果。想查新发布的谱面时，可全量重查。</small>
-  <footer><button id="full">全量重查</button><button id="increment">增量更新</button></footer>
 </dialog>
 <dialog id="library">
 <header><b>本地歌单</b><button aria-label="关闭歌单">✕</button></header>
@@ -173,12 +177,12 @@ body.busy .retry{display:none}
 </dialog>
 <script>
 const $ = s => document.querySelector(s)
-const info = $('p'), button = $('button')
+const info = $('p'), button = $('#start')
 const settings = $('#settings'), api = $('#api'), message = $('#settings output')
 let configured = false
 function apiStatus(saved) {
   configured = saved
-  api.textContent = saved ? 'API 设置' : '配置 API'
+  api.textContent = saved ? '设置' : '配置 API'
   api.title = saved ? '已配置，点击更换凭据' : '填写 osu! 应用凭据'
 }
 api.onclick = () => {
@@ -186,6 +190,9 @@ api.onclick = () => {
   settings.showModal()
 }
 $('#settings header button').onclick = () => settings.close()
+$('#purge').onclick=async()=>{
+  if(confirm('清除所有歌单的匹配缓存？歌单、下载标记、别名和 API 设置都会保留。') && await command('/cache',null,'DELETE')) settings.close()
+}
 settings.onclose = () => $('#settings form').reset()
 $('#settings form').onsubmit = async event => {
   event.preventDefault()
@@ -254,9 +261,9 @@ function starRange(low, high) {
 
 const modeNames = {osu:'standard',taiko:'taiko',fruits:'catch',mania:'mania'}
 const defaults = () => ({modes:[],states:[],low:'',high:'',sort:'',q:''})
-let views = [defaults(),defaults(),defaults()]
+let views = [defaults(),defaults()]
 function category(song) {
-  return song.downloaded ? 2 : !song.sets ? -1 : song.sets.length ? 0 : 1
+  return !song.sets ? -1 : song.sets.length ? 0 : 1
 }
 function rank(song) {
   const f = views[category(song)]
@@ -264,21 +271,21 @@ function rank(song) {
   const candidates = []
   for (const set of song.sets || []) {
     if (f.states.length && !f.states.includes(set.status)) continue
-    const maps = set.maps.filter(b => {
-      if (f.modes.length && !f.modes.includes(b.mode)) return false
-      if (!ranged) return true
+    const available = set.maps.filter(b => !f.modes.length || f.modes.includes(b.mode))
+    const maps = !ranged ? available : available.filter(b => {
       if (!Number.isFinite(b.stars)) return false
       const star = Number(b.stars.toFixed(2))
       return star >= Number(f.low) && (f.high === '' || star <= Number(f.high))
     })
     if (!maps.length) continue
-    const ratings = maps.map(b=>b.stars).filter(Number.isFinite)
+    const ratings = available.map(b=>b.stars).filter(Number.isFinite)
     const min = Math.min(...ratings), max = Math.max(...ratings)
-    const full = maps.some(b => Math.abs(b.seconds - song.seconds) < 15)
-    const value = set.similarity * (.72 + .23 * set.artistMatch + .05 * full)
-    candidates.push({set, value, min, max, stars:starRange(min,max), modes:[...new Set(maps.map(b => b.mode))]})
+    const full = available.some(b => Math.abs(b.seconds - song.seconds) < 15)
+    const value = set.similarity * (.95 + .05 * full)
+    const matched = ranged ? maps.map(b=>b.stars.toFixed(2)+'★').join('、') : ''
+    candidates.push({set, value, min, max, matched, stars:starRange(min,max), modes:[...new Set(maps.map(b => b.mode))]})
   }
-  const priority = c => c.value + (c.set.status === 'ranked' ? .08 : 0)
+  const priority = c => c.value + (c.set.status === 'ranked' ? .03 : 0)
   candidates.sort((a,b) => priority(b)-priority(a) || b.set.plays-a.set.plays)
   song.candidates = candidates
   song.node = null
@@ -299,7 +306,7 @@ function article(song) {
   const row = best && add(el,'div')
   downloadButton(el,song)
   if (!best) return el
-  function link(parent, {set, value, stars, modes}) {
+  function link(parent, {set, value, stars, modes, matched}) {
     const a = add(parent,'a')
     const img = add(a,'img')
     img.alt = ''
@@ -311,7 +318,8 @@ function article(song) {
     img.src = 'https://assets.ppy.sh/beatmaps/' + set.id + '/covers/card.jpg'
     const caption = add(a,'span',set.artists[0] + ' – ' + set.titles[0] + ' ↗')
     a.title = caption.textContent + ' · ' + set.creator
-    add(a,'strong',stars)
+    const rating = add(a,'strong',stars)
+    if (matched) rating.title = '符合筛选的难度：'+matched
     a.href = 'https://osu.ppy.sh/beatmapsets/' + set.id + '#' + modes[0]
     a.target = '_blank'
     a.rel = 'noreferrer'
@@ -345,7 +353,7 @@ function article(song) {
 }
 
 const pause = $('#pause'), resumeButton = $('#resume'), input = $('form input')
-const main = $('main'), tabs = document.querySelectorAll('.tabs > button')
+const main = $('main'), tabs = document.querySelectorAll('.tabs > button[aria-pressed]')
 const filter = $('#filter'), pageSelect = $('#pager select')
 function capacity() {
   return Math.max(1,Math.floor(main.clientHeight / parseInt(getComputedStyle(main).getPropertyValue('--row'))))
@@ -360,7 +368,7 @@ new ResizeObserver(() => {
   show()
   saveView()
 }).observe(main)
-let task, list, group = 0, pages = [1,1,1], completed = 0
+let task, list, group = 0, pages = [1,1], completed = 0
 let version=0, revision=0, library={}, saving=Promise.resolve()
 function saveView() {
   if (!list || closing) return
@@ -374,23 +382,27 @@ function saveView() {
 
 function show() {
   const f = views[group], q = clean(f.q)
-  const n = f.modes.length + f.states.length + Number(f.low !== '' || f.high !== '')
+  const mapCount = group ? 0 : f.modes.length + f.states.length + Number(f.low !== '' || f.high !== '')
+  const n = mapCount + Number(!!f.downloads)
   openFilters.classList.toggle('active', !!n)
   openFilters.textContent = n ? '筛选 · '+n : '筛选'
-  openFilters.disabled = group === 1
-  const groups = [[],[],[]]
+  const groups = [[],[]]
   for (const song of list?.songs || []) {
     const i = category(song)
     if (i >= 0) groups[i].push(song)
   }
   const total = groups[group].length
-  groups[group] = groups[group].filter(song => (!q || song.key.includes(q)) && (!n || song.candidates?.length))
+  groups[group] = groups[group].filter(song => (!q || song.key.includes(q)) && (!mapCount || song.candidates?.length)
+    && (!f.downloads || song.downloaded === (f.downloads === 'yes')))
   const compare = comparators[f.sort]
   if (compare) groups[group].sort(compare)
   tabs.forEach((tab,i) => {
     tab.setAttribute('aria-pressed', i === group)
-    tab.firstElementChild.textContent = i === group && total !== groups[i].length ? groups[i].length+'/'+total : groups[i].length
+    tab.firstElementChild.textContent = i === group ? total : groups[i].length
   })
+  const summary = $('#summary')
+  summary.hidden = !q && !n
+  summary.textContent = '筛选结果 '+groups[group].length+' 首 · 清除筛选'
   const songs = groups[group], count = Math.max(1,Math.ceil(songs.length/pageSize))
   const page = pages[group] = Math.min(pages[group],count)
   if (pageSelect.length !== count) {
@@ -400,11 +412,17 @@ function show() {
   pageSelect.selectedIndex = page-1
   pageSelect.previousElementSibling.disabled = page === 1
   pageSelect.nextElementSibling.disabled = page === count
-  main.dataset.empty = !list ? '' : q || n ? '当前分类没有符合条件的歌曲' : ['当前筛选下暂无匹配','暂无未找到的歌曲','这张歌单还没有下载标记'][group]
+  main.dataset.empty = !list ? '' : q || n ? '当前分类没有符合条件的歌曲' : ['当前筛选下暂无匹配','暂无未找到的歌曲'][group]
   const visible = songs.slice((page-1)*pageSize,page*pageSize)
   const nodes = visible.map(song => song.node ||= article(song))
   if (nodes.length !== main.children.length || nodes.some((n,i)=>main.children[i]!==n))
     main.replaceChildren(...nodes)
+}
+$('#summary').onclick=()=>{
+  views[group]={...defaults(),sort:views[group].sort}
+  syncControls()
+  for (const song of list?.songs||[]) if(category(song)===group) rank(song)
+  changePage(1)
 }
 function changePage(page) {
   pages[group] = page
@@ -438,6 +456,7 @@ filter.oninput = sort.onchange = () => {
 function chips(id, values) {
   return Object.entries(values).map(([key,label])=>{
     const chip = add($(id),'button',label)
+    chip.type='button'
     chip.value = key
     chip.onclick = () => chip.ariaPressed = String(chip.ariaPressed !== 'true')
     return chip
@@ -446,6 +465,8 @@ function chips(id, values) {
 const modes = chips('#modes',modeNames)
 const states = chips('#states',{ranked:'Ranked',approved:'Approved',loved:'Loved',qualified:'Qualified',pending:'Pending',wip:'WIP',graveyard:'Graveyard'})
 function draft(f) {
+  $('#mapFilters').hidden = group === 1
+  $('#downloads').value = f.downloads || ''
   for (const chip of modes) {
     chip.disabled = !!list && !list.scope.includes(chip.value)
     chip.ariaPressed = String(f.modes.includes(chip.value))
@@ -463,7 +484,7 @@ $('#apply').onclick = () => {
   if ($('#options input:invalid') || (high !== '' && Number(low)>Number(high)))
     return $('#options output').textContent = '请检查星级范围，最低值不能高于最高值。'
   const selected = chips => chips.filter(c=>c.ariaPressed==='true').map(c=>c.value)
-  Object.assign(views[group],{low,high,modes:selected(modes),states:selected(states)})
+  Object.assign(views[group],{downloads:$('#downloads').value,low,high,modes:selected(modes),states:selected(states)})
   for (const song of list?.songs || []) if (category(song) === group) rank(song)
   options.close()
   changePage(1)
@@ -473,37 +494,31 @@ function progress(status) {
   if (!list) return
   const {name,songs,total} = list
   const partial = total > songs.length ? '（仅读取到 '+songs.length+'/'+total+' 首）' : ''
-  info.textContent = name + partial + ' · ' + status + ' ' + completed + '/' + songs.length
+  info.textContent = name + partial + ' · ' + status + (status==='正在读取歌单' ? '' : completed===songs.length && !task ? ' · '+songs.length+' 首' : ' · 已完成 '+completed+' / '+songs.length+' 首')
 }
-const allModes = Object.keys(modeNames), scope = $('#scope'), range = $('#range')
-const targets = chips('#targets',modeNames)
+const allModes = Object.keys(modeNames), targets = chips('#targets',modeNames)
+const selectedModes = () => targets.filter(c=>c.ariaPressed==='true').map(c=>c.value)
+for(const chip of targets){
+  chip.ariaPressed='true'
+  chip.onclick=()=>{
+    if(chip.ariaPressed==='true' && selectedModes().length===1)return
+    chip.ariaPressed=String(chip.ariaPressed!=='true')
+    controls()
+  }
+}
 const playlistId = raw => raw.match(/^\d+$/)?.[0] || raw.match(/(?:[?&]id=|playlist\/)(\d+)/)?.[1]
-function scopeLabel() {
-  const selected = list?.scope || allModes
-  scope.textContent = (selected.length === 4 ? '全部模式' : selected.map(m=>modeNames[m]).join(' + '))+' ▾'
-  scope.title = '搜索范围 · '+scope.textContent
-}
-scope.onclick = () => {
-  for (const chip of targets) chip.ariaPressed = String(!!list && list.scope.length < 4 && list.scope.includes(chip.value))
-  $('#increment').textContent = button.textContent
-  range.showModal()
-}
-$('#range header button').onclick = () => range.close()
-$('#increment').onclick = $('#full').onclick = event => {
-  if (!$('form').checkValidity()) { range.close(); $('form').reportValidity(); return }
-  const selected = targets.filter(c=>c.ariaPressed==='true').map(c=>c.value)
-  const full = event.currentTarget.id === 'full'
-  if (full && list && !confirm('重新搜索所选模式下的全部歌曲？成功后会更新共享缓存，下载标记会保留。')) return
-  range.close()
-  run(false,selected.length ? selected : allModes,full)
+$('#full').onclick=()=>{
+  if(confirm('重新搜索所选模式下的全部歌曲？成功后更新缓存，保留下载标记和别名。'))run(false,selectedModes(),true)
 }
 function controls() {
-  scope.disabled = input.disabled = $('#manage').disabled = !!task
+  input.disabled = $('#manage').disabled = $('#purge').disabled = !!task
+  for(const chip of targets)chip.disabled=!!task
   document.body.classList.toggle('busy',!!task)
   pause.hidden = !task
   const same = list && playlistId(input.value.trim()) === list.raw
   button.textContent = task ? '停止' : same ? '增量更新' : '开始匹配'
-  resumeButton.hidden = !!task || !same || completed === list.songs.length
+  $('#full').hidden = !!task || !same
+  resumeButton.hidden = !!task || !same || completed === list.songs.length || selectedModes().join()!==list.scope.join()
 }
 input.oninput = controls
 async function command(url,data,method='POST') {
@@ -535,12 +550,13 @@ async function refresh(){
     if(changed){
       list=s.list?.raw?s.list:null
       if(list)input.value=list.raw
-      group=s.view?.group??0
-      pages=s.view?.pages||[1,1,1]
-      views=s.view?.views||[defaults(),defaults(),defaults()]
+      group=s.view?.group===1 ? 1 : 0
+      pages=s.view?.pages?.slice(0,2)||[1,1]
+      views=s.view?.views?.slice(0,2)||[defaults(),defaults()]
+      if(s.view?.group===2) views[0]={...defaults(),downloads:'yes'}
       for(const v of views)v.modes=v.modes.filter(m=>list?.scope.includes(m))
       syncControls()
-      scopeLabel()
+      for(const chip of targets)chip.ariaPressed=String(!list || list.scope.includes(chip.value))
     }
     const updates=new Map((s.records||[]).map(r=>[r.id,r]))
     const marked=new Set(s.marks)
@@ -581,7 +597,7 @@ function run(continuing,selected=list?.scope||allModes,full=false,one=0){
 }
 resumeButton.onclick=()=>run(true)
 pause.onclick=()=>command('/pause')
-$('form').onsubmit=e=>{e.preventDefault();if(task)command('/stop');else run(false)}
+$('form').onsubmit=e=>{e.preventDefault();if(task)command('/stop');else run(false,selectedModes())}
 const lib=$('#library')
 $('#library header button').onclick=()=>lib.close()
 $('#manage').onclick=()=>{

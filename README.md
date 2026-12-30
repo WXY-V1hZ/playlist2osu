@@ -7,21 +7,21 @@
 - 支持 standard、taiko、catch 和 mania，可按模式、状态和星级筛选
 - 按歌名、歌手、难度或游玩次数排序
 - 后台匹配，支持暂停、继续和单曲重查
-- 标记已下载的歌曲，单独浏览下载记录
+- 标记已下载的歌曲，按下载状态筛选
 
 ## 下载
 
-| v0.1.0 | x64 | ARM64 |
+| v0.2.0 | x64 | ARM64 |
 |---|---|---|
-| Windows | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.1.0/playlist2osu-v0.1.0-windows-amd64.exe) | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.1.0/playlist2osu-v0.1.0-windows-arm64.exe) |
-| Linux | [下载 x64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.1.0/playlist2osu-v0.1.0-linux-amd64) | [下载 ARM64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.1.0/playlist2osu-v0.1.0-linux-arm64) |
-| macOS | [下载 Intel 版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.1.0/playlist2osu-v0.1.0-macos-amd64) | [下载 Apple 芯片版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.1.0/playlist2osu-v0.1.0-macos-arm64) |
+| Windows | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-windows-amd64.exe) | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-windows-arm64.exe) |
+| Linux | [下载 x64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-linux-amd64) | [下载 ARM64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-linux-arm64) |
+| macOS | [下载 Intel 版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-macos-amd64) | [下载 Apple 芯片版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.2.0/playlist2osu-v0.2.0-macos-arm64) |
 
 将程序放在可写目录中运行，浏览器会自动打开。首次使用时，点击「配置 API」并按提示填写 osu! 应用凭据。
 
 ## 数据存储
 
-程序仅在可执行文件同级的 `data/` 目录读写应用数据，包括配置、歌单、匹配缓存、下载标记和浏览偏好。所有文件均为 JSON，退出程序后即可自行查看、备份或删除。浏览器和操作系统自行管理历史记录和临时文件。
+程序仅在可执行文件同级的 `data/` 目录读写应用数据，包括配置、歌单、匹配缓存、歌手别名、下载标记和浏览偏好。所有文件均为 JSON，退出程序后即可自行查看、备份或删除。在设置中清除匹配缓存会保留已学习的歌手别名（`aliases.json`）和下载标记。浏览器和操作系统自行管理历史记录和临时文件。
 
 **`data/settings.json` 含明文 API 密钥，请勿分享。**
 

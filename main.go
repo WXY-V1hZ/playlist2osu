@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -31,6 +32,7 @@ type App struct {
 	list              Playlist
 	library           map[string]string
 	marks             []int64
+	aliases           aliases
 	cache             map[int64]Record
 	job               *Job
 	last              time.Time
@@ -105,7 +107,8 @@ func initApp() (*App, error) {
 		}
 	}
 	var current string
-	for path, v := range map[string]any{"settings.json": &a.api.Credentials, "downloaded.json": &a.marks, "current.json": &current} {
+	var pairs [][2]string
+	for path, v := range map[string]any{"aliases.json": &pairs, "settings.json": &a.api.Credentials, "downloaded.json": &a.marks, "current.json": &current} {
 		if err := read(path, v); err != nil {
 			return nil, err
 		}
@@ -129,8 +132,44 @@ func initApp() (*App, error) {
 			a.cache[r.ID] = r
 		}
 	}
-	return a, nil
+	a.aliases = aliases{}
+	for _, pair := range pairs {
+		a.aliases[pair] = true
+	}
+	return a, a.refreshAliases()
 }
+
+func (a *App) refreshAliases() error {
+	names := maps.Clone(a.aliases)
+	for _, r := range a.cache {
+		names.learn(r.Sets)
+	}
+	if len(names) == len(a.aliases) {
+		return nil
+	}
+	if err := save("aliases.json", slices.Collect(maps.Keys(names))); err != nil {
+		return err
+	}
+	a.aliases = names
+	a.version++
+	return nil
+}
+
+func (a *App) clearCache() error {
+	if err := a.refreshAliases(); err != nil {
+		return err
+	}
+	a.version++
+	for id := range a.cache {
+		if err := os.Remove(fmt.Sprintf("cache/%d.json", id)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		delete(a.cache, id)
+	}
+	a.status = "已清除匹配缓存"
+	return nil
+}
+
 func (a *App) state(r *http.Request) any {
 	q := r.URL.Query()
 	v, _ := strconv.ParseInt(q.Get("v"), 10, 64)
@@ -153,9 +192,9 @@ func (a *App) state(r *http.Request) any {
 	if since < a.revision {
 		for _, s := range a.list.Songs {
 			if rec, ok := a.cache[s.ID]; ok && rec.revision > since {
-				u := update{ID: s.ID, Complete: len(missing(rec, a.list.Scope)) == 0}
+				u := update{ID: s.ID, Complete: len(missing(rec, a.list.Scope, a.list.Since)) == 0}
 				for _, set := range rec.Sets {
-					c := matchInfo(s, set)
+					c := a.aliases.matchInfo(s, set)
 					if c.Similarity > 0 {
 						u.Sets = append(u.Sets, c)
 					}
@@ -268,6 +307,12 @@ func (a *App) handle(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		a.status = ""
+	case "DELETE /cache":
+		if a.job != nil {
+			w.WriteHeader(409)
+			return
+		}
+		err = a.clearCache()
 	case "POST /start":
 		var opt struct {
 			Scope         []string

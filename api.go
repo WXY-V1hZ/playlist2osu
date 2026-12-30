@@ -15,12 +15,15 @@ import (
 )
 
 type Song struct {
+	Titles  []string `json:"titleAliases,omitempty"`
+	Aliases []string `json:"artistAliases,omitempty"`
 	ID      int64    `json:"id"`
 	Title   string   `json:"title"`
 	Artists []string `json:"artists"`
 	Seconds float64  `json:"seconds"`
 }
 type Playlist struct {
+	Since int64    `json:"since,omitempty"`
 	Raw   string   `json:"raw"`
 	Name  string   `json:"name"`
 	Total int      `json:"total"`
@@ -111,10 +114,14 @@ func fetchList(ctx context.Context, id string) (Playlist, error) {
 	for i := 0; i < len(ids); i += 100 {
 		var data struct {
 			Songs []struct {
-				ID       int64
-				Name     string
-				Duration float64
-				Artists  []struct{ Name string }
+				ID                int64
+				Name              string
+				Duration          float64
+				Alias, TransNames []string
+				Artists           []struct {
+					Name  string
+					Alias []string
+				}
 			}
 		}
 		if err := request(ctx, base+"song/detail?ids=["+strings.Join(ids[i:min(i+100, len(ids))], ",")+"]", "", nil, &data); err != nil {
@@ -124,11 +131,12 @@ func fetchList(ctx context.Context, id string) (Playlist, error) {
 			return p, fmt.Errorf("网易云未返回歌曲详情，请稍后重试")
 		}
 		for _, t := range data.Songs {
-			artists := []string{}
+			song := Song{ID: t.ID, Title: t.Name, Seconds: t.Duration / 1000, Titles: append(t.Alias, t.TransNames...)}
 			for _, a := range t.Artists {
-				artists = append(artists, a.Name)
+				song.Artists = append(song.Artists, a.Name)
+				song.Aliases = append(song.Aliases, a.Alias...)
 			}
-			tracks[t.ID] = Song{t.ID, t.Name, artists, t.Duration / 1000}
+			tracks[t.ID] = song
 		}
 	}
 	for _, t := range meta.TrackIds {

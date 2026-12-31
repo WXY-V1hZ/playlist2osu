@@ -41,7 +41,10 @@ button{cursor:pointer;background:#ff91bd;color:#281422;font-weight:bold;border:n
 .cover{width:80px;height:46px;display:grid;place-items:center;border-radius:6px;background:linear-gradient(130deg,#373248,#282638);color:#bbaacc;font-size:20px;flex:none}
 .confidence{display:inline-block;color:#ffdb82;background:#493b24;border-radius:5px;font-size:11px;padding:0 5px;margin-right:6px;font-weight:500}
 @media(hover:hover) and (pointer:fine){
- article:not(:hover):not(:focus-within) .retry{opacity:0}
+ article:not(:hover):not(:focus-within) :is(.retry,.mark[data-state=""]){opacity:0}
+}
+@media(any-pointer:coarse){
+ article:not(:hover):not(:focus-within) :is(.retry,.mark[data-state=""]){opacity:1}
 }
 .mark{width:100%;font-size:13px;cursor:pointer;color:#bebed2}
 .installed,.mark[data-state=download]{color:#8ae6c0}
@@ -55,17 +58,27 @@ button{cursor:pointer;background:#ff91bd;color:#281422;font-weight:bold;border:n
 .mark option{background:#252533;color:white}
 .tabs{display:flex;align-items:center;flex-wrap:wrap;gap:12px;position:sticky;top:0;background:#15151e;z-index:1;border-bottom:1px solid #353545}
 .tabs button{background:none;color:#aaaac1;padding:10px 2px;border-radius:0;border-bottom:2px solid transparent}
+#refreshLocal{font-size:19px;line-height:1;padding-inline:4px}
+#refreshLocal:not(:disabled):hover{color:#ff9ec8}
+#refreshLocal svg{display:block}
+@keyframes rotateRefresh{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:no-preference){#refreshLocal[aria-busy=true] svg{animation:rotateRefresh 1s linear infinite}}
+#refreshStatus:empty{display:none}
+#refreshStatus:not(:empty){display:block;padding:6px;color:#ffcd96;font-size:13px}
 .tabs button[aria-pressed=true]{color:#ff9ec8;border-color:currentColor}
 @media(max-width:560px){#pager{width:100%;justify-content:center}.tabs{gap:5px;justify-content:space-between}.tabs button{font-size:14px}}
 .tabs span{display:inline-block;background:#2b2b39;padding:1px 8px;border-radius:12px;font-size:12px}
 #filter{min-width:150px;padding:6px 10px}
+#pager[hidden]{display:none}
 #pager{margin-left:auto;display:flex;gap:6px;align-items:center}
 #pager button{padding:4px 9px;font-size:20px}
 #pager button:disabled{opacity:.3;cursor:default}
 #pager select{font-size:13px}
 #warning{color:#ffc18e}
 
-main:empty::after{display:block;text-align:center;color:#9898af;padding:34px;content:attr(data-empty)}
+#emptyState{text-align:center;color:#b5b4c9;padding:32px 8px;font-size:14px}
+#emptyState button{display:block;margin:14px auto 0}
+#emptyState button[hidden]{display:none}
 article.plain{grid-template-columns:minmax(0,1fr) 106px}
 article>small:empty{display:none}
 article>small{position:absolute;right:42px;background:#15151e;color:#ff9ec8}
@@ -150,7 +163,6 @@ dialog a{height:60px;border-top:1px solid #353545}
   #updateMenu{padding:5px 7px}
   #updateOptions{width:186px;right:-24px}
   #updateOptions small{font-size:11px}
-  #activity:has(#reportButton:not([hidden])) #reportButton{flex-basis:100%;text-align:left}
   #filter{flex:1 1 115px;min-width:88px}
   #sort{max-width:128px}
   #activity{gap:6px}
@@ -206,7 +218,7 @@ body.busy .retry{display:none}
     <option value="official">官方搜索</option>
   </select>
   <p role="status"></p>
-  <button id="reportButton" hidden></button>
+  <button id="reportButton" hidden>更新摘要 ›</button>
 </div>
 <progress id="progressBar" aria-label="当前任务进度" hidden></progress>
 <div class="tabs" role="group" aria-label="匹配结果">
@@ -214,6 +226,7 @@ body.busy .retry{display:none}
   <button aria-pressed="false">未找到 <span>0</span></button>
   <button aria-pressed="false">不想玩 <span>0</span></button>
   <button aria-pressed="false">已下载 <span>0</span></button>
+  <button id="refreshLocal" hidden title="刷新已下载（重新扫描本地谱面）" aria-label="刷新已下载"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/></svg></button>
   <button id="summary" hidden></button>
   <div id="pager">
     <button aria-label="上一页">‹</button>
@@ -221,6 +234,7 @@ body.busy .retry{display:none}
     <button aria-label="下一页">›</button>
   </div>
 </div>
+<output id="refreshStatus" role="status"></output>
 <main></main>
 <dialog>
   <header><b>其他候选</b><button aria-label="上一组">‹</button><small></small><button aria-label="下一组">›</button><button aria-label="关闭">✕</button></header>
@@ -244,22 +258,24 @@ body.busy .retry{display:none}
       <span><b>自动检测已下载</b><small>开启后立即扫描，每次启动自动更新。</small></span>
       <input type="checkbox" role="switch" id="autoDownload">
     </label>
-    <div class="settingRow separate">
-      <b>谱面目录</b><span id="count"></span>
-    </div>
-    <label>osu! stable<input id="stable" placeholder="安装目录或 Songs 目录"></label>
-    <label>osu! lazer<input id="lazer" placeholder="数据目录或 files 目录"></label>
-    <small id="pathHint"></small>
-    <small id="localError"></small>
-    <div id="scanStatus" role="status"></div>
-    <div class="actions">
-      <button id="detect">查找目录</button>
-      <button id="scan" class="primary">保存并扫描</button>
+    <div class="panel" id="directoryFields" hidden>
+      <div class="settingRow separate">
+        <b>谱面目录</b><span id="count"></span>
+      </div>
+      <label>osu! stable<input id="stable" placeholder="安装目录或 Songs 目录"></label>
+      <label>osu! lazer<input id="lazer" placeholder="数据目录或 files 目录"></label>
+      <small id="pathHint"></small>
+      <small id="localError"></small>
+      <div id="scanStatus" role="status"></div>
+      <div class="actions">
+        <button id="detect">查找目录</button>
+        <button id="scan" class="primary">保存并扫描</button>
+      </div>
     </div>
   </div>
   <div class="panel" id="credentials" hidden>
     <b>搜索模式</b>
-    <small>至少选择一种模式。修改会自动保存，下次开始匹配或更新歌单时生效。</small>
+    <small>自动保存，下次匹配或更新时生效。</small>
     <div id="targets" role="group" aria-label="搜索模式"></div>
     <output id="modeStatus" role="status"></output>
     <div class="settingRow separate"><b>谱面搜索源</b><span id="activeSource"></span></div>
@@ -315,13 +331,22 @@ const $ = s => document.querySelector(s)
 const info = $('p'), button = $('#start')
 const settings = $('#settings'), api = $('#api'), message = $('#settings form output')
 let folders = {}, scanning = false, automatic=false, serverScanning=false
+let pathRequired=false
 const autoDownload=$('#autoDownload')
+const refreshLocal=$('#refreshLocal'), refreshStatus=$('#refreshStatus')
+refreshLocal.onclick=()=>localAction('refresh')
 function syncDownloadMode(){
+  refreshLocal.hidden=!automatic
+  refreshLocal.disabled=scanning||serverScanning
+  refreshLocal.setAttribute('aria-busy',String(refreshLocal.disabled))
+  refreshLocal.title=refreshLocal.disabled?'正在检查本地谱面':'刷新已下载'
+  refreshLocal.setAttribute('aria-label',refreshLocal.title)
+  if(!automatic)refreshStatus.textContent=''
   if(!scanning)autoDownload.checked=automatic
   for(const el of document.querySelectorAll('#local input,#local button'))el.disabled=scanning||serverScanning
   $('#clearLocal').disabled=scanning||serverScanning
-  $('#scan').hidden=!automatic
-  $('#pathHint').textContent=automatic?'可填写一个或两个目录。修改后点击「保存并扫描」。':'当前可手动标记已下载。开启自动检测时，留空会自动查找目录。'
+  $('#directoryFields').hidden=!automatic&&!pathRequired
+  $('#pathHint').textContent=automatic?'只需填写已安装的客户端目录。':'关闭时可手动标记。开启时留空可自动查找目录。'
 }
 autoDownload.onchange=()=>localAction(autoDownload.checked?'scan':'manual')
 function fillFolders(paths){
@@ -329,35 +354,45 @@ function fillFolders(paths){
 }
 async function localAction(action){
   if(action==='clearLocal' && !confirm('清除本地索引和路径并关闭自动检测？手动标记会保留。'))return
-  const status=action==='clearLocal'?$('#storageStatus'):$('#scanStatus')
+  const refreshing=action==='refresh'
+  const scan=refreshing||action==='scan'
+  const status=refreshing?refreshStatus:action==='clearLocal'?$('#storageStatus'):$('#scanStatus')
   scanning=true
   syncDownloadMode()
-  status.textContent=action==='scan'?'正在扫描，大型谱面库可能需要几分钟…':'处理中…'
+  status.textContent=''
+  if(scan)refreshStatus.textContent=$('#localError').textContent=''
   try{
     const detect=action==='detect'
-    let paths={stable:$('#stable').value.trim(),lazer:$('#lazer').value.trim()}
+    let paths=refreshing?folders:{stable:$('#stable').value.trim(),lazer:$('#lazer').value.trim()}
     if(action==='scan'&&!paths.stable&&!paths.lazer){
       paths=await (await fetch('/detect')).json()
       fillFolders(paths)
-      if(!paths.stable&&!paths.lazer)throw Error('未找到谱面目录，请填写路径后再开启。')
+      if(!paths.stable&&!paths.lazer)throw Error('未找到谱面目录，请填写路径后点击「保存并扫描」。')
     }
     const res=action==='manual'?await fetch('/manual',{method:'PUT'}):
-      await fetch(detect?'/detect':'/local',detect?{}:action==='scan'?{method:'POST',body:JSON.stringify(paths)}:{method:'DELETE'})
+      await fetch(detect?'/detect':'/local',detect?{}:scan?{method:'POST',body:JSON.stringify(paths)}:{method:'DELETE'})
     if(!res.ok)throw Error(await res.text())
     const data=await res.json()
+    if(!detect)pathRequired=false
     if(detect){
       fillFolders(data)
-      status.textContent=data.stable||data.lazer?'请确认路径后开启自动检测或重新扫描。':'未检测到默认目录，请手动填写。'
+      status.textContent=data.stable||data.lazer?'':'未检测到默认目录，请手动填写。'
     }else{
       await poll()
-      fillFolders(folders)
-      $('#scanStatus').textContent=''
-      status.textContent=action==='scan'?'已识别 '+data+' 个谱面集。':action==='manual'?'已切换为手动标记。':'已清除索引。'
+      if(!refreshing){
+        fillFolders(folders)
+        $('#scanStatus').textContent=''
+      }
+      if(action==='clearLocal')status.textContent='已清除索引。'
     }
-  }catch(e){status.textContent=e.message}
+  }catch(e){
+    if(action==='scan')pathRequired=true
+    status.textContent=e.message
+  }
   finally{
     scanning=false
     syncDownloadMode()
+    if(main.firstElementChild===emptyState)show()
   }
 }
 for(const id of ['scan','detect','clearLocal']) $('#'+id).onclick=()=>localAction(id)
@@ -366,6 +401,7 @@ const sourceSelect=$('#source'), sourceStatus=$('#sourceStatus'),quickSource=$('
 function renderSource(){
   const official=sourceSelect.value==='official'
   const locked=!!task||savingSource
+  $('#activeSource').hidden=sourceSelect.value===source
   $('#activeSource').textContent=source==='mirror'?'当前使用镜像':'当前使用官方'
   $('#credentialStatus').textContent=configured?'已配置':'未配置'
   $('#sourceHelp').textContent=official
@@ -386,7 +422,7 @@ async function switchSource(value){
   const ok=await command('/source',value,'PUT')
   savingSource=false
   controls()
-  sourceStatus.textContent=ok?'已切换。点击「更新」重试未找到和匹配错误的歌曲。':'无法切换，请检查本地服务和凭据。'
+  sourceStatus.textContent=ok?'点击「更新」重试未找到和匹配错误的歌曲。':'无法切换，请检查本地服务和凭据。'
 }
 $('#switchSource').onclick=()=>switchSource(sourceSelect.value)
 quickSource.onchange=()=>{
@@ -416,7 +452,7 @@ api.onclick = () => {
   $('#storageStatus').textContent=''
   if(!savingModes)$('#modeStatus').textContent=''
   if(!scanning)$('#scanStatus').textContent=''
-  if(!scanning)fillFolders(folders)
+  if(!scanning){pathRequired=false;fillFolders(folders);syncDownloadMode()}
   settings.showModal()
 }
 $('#settings header button').onclick = () => settings.close()
@@ -631,6 +667,39 @@ function saveView() {
   }).catch(()=>$('#warning').textContent='无法保存浏览位置，请检查 data 目录')
 }
 
+const emptyState=document.createElement('div')
+emptyState.id='emptyState'
+const emptyLabel=add(emptyState,'div'), emptyAction=add(emptyState,'button')
+emptyAction.className='more'
+function showEmpty(filtered,groups){
+  let label, action
+  const other=groups.findIndex(items=>items.length)
+  if(!list?.songs.length){
+    label=task?'正在读取歌单…':list?'歌单中暂无歌曲':'尚未打开歌单'
+    if(!task)action=Object.keys(library).length?['打开歌单',$('#manage')]:['输入歌单链接',input]
+  }else if(filtered){
+    label='没有符合筛选条件的歌曲'
+    action=['清除筛选',$('#summary')]
+  }else{
+    label=['暂无匹配的谱面','没有未找到的歌曲','暂无标记为不想玩的歌曲','暂无已下载的歌曲'][group]
+    if(group===3&&automatic){
+      if(refreshLocal.disabled)label='正在检查本地谱面…'
+      else action=['刷新已下载',refreshLocal]
+    }else if(other>=0){
+      action=['查看'+['已找到','未找到','不想玩','已下载'][other],tabs[other]]
+    }else if(task)label='正在匹配…'
+    else if(!resumeButton.disabled&&!updateMenu.hidden)action=['继续匹配',resumeButton]
+  }
+  emptyLabel.textContent=label
+  emptyAction.hidden=!action
+  if(action){
+    const [text,target]=action
+    emptyAction.textContent=text
+    emptyAction.onclick=()=>target===input?input.focus():target.click()
+  }
+  if(main.firstElementChild!==emptyState)main.replaceChildren(emptyState)
+}
+
 function show() {
   const f = views[group], q = clean(f.q)
   const mapCount = group===1 ? 0 : f.modes.length + f.states.length + Number(f.low !== '' || f.high !== '')
@@ -656,17 +725,20 @@ function show() {
   })
   const summary = $('#summary')
   summary.hidden = !q && !n
-  summary.textContent = '筛选结果 '+groups[group].length+' 首 · 清除筛选'
+  summary.textContent = groups[group].length+' 首 ×'
+  summary.title='清除筛选'
+  summary.setAttribute('aria-label','筛选结果 '+groups[group].length+' 首，清除筛选')
   const songs = groups[group], count = Math.max(1,Math.ceil(songs.length/pageSize))
   const page = pages[group] = Math.min(pages[group],count)
   if (pageSelect.length !== count) {
     pageSelect.replaceChildren()
     for (let i=1;i<=count;i++) add(pageSelect,'option',i+' / '+count)
   }
+  pageSelect.parentElement.hidden=count===1
   pageSelect.selectedIndex = page-1
   pageSelect.previousElementSibling.disabled = page === 1
   pageSelect.nextElementSibling.disabled = page === count
-  main.dataset.empty = !list ? '' : q || n ? '当前分类没有符合条件的歌曲' : ['当前筛选下暂无匹配','暂无未找到的歌曲','暂无标记为不想玩的歌曲','暂无已下载的歌曲'][group]
+  if(!songs.length)return showEmpty(q||n,groups)
   const visible = songs.slice((page-1)*pageSize,page*pageSize)
   const nodes = visible.map(song => song.node ||= article(song))
   if (nodes.length !== main.children.length || nodes.some((n,i)=>main.children[i]!==n))
@@ -750,13 +822,11 @@ let lastReport
 function renderReport(data){
   lastReport=data
   reportButton.hidden=!data||task||!list
-  if(reportButton.hidden)return
-  reportButton.textContent='更新摘要 · 新增 '+(data.added?.length||0)+' · 新找到 '+(data.found?.length||0)+' · 失败 '+(data.failed?.length||0)+' ›'
 }
 reportButton.onclick=()=>{
   const data=lastReport
   const tabs=$('#reportTabs'),rows=$('#reportList')
-  $('#reportInfo').textContent=list.name+' · 复用缓存 '+data.reused+' 首 · 按歌曲统计，新增和新找到可重叠'
+  $('#reportInfo').textContent=list.name+(data.added?.length&&data.found?.length?' · 新增和新找到的歌曲可能重叠':'')
   tabs.replaceChildren()
   const byID=new Map(list.songs.map(song=>[song.id,song]))
   const initial=data.found?.length?'found':data.added?.length?'added':data.failed?.length?'failed':'found'
@@ -806,7 +876,6 @@ function progress(s){
     if(s.eta)parts.push('预计剩余 '+(s.eta>=60?Math.ceil(s.eta/60)+' 分钟':s.eta+' 秒'))
   }
   if(status&&status!=='匹配完成'&&!(status==='匹配中'&&s.workTotal))parts.push(status)
-  if(!parts.length)parts.push('粘贴网易云公开歌单链接，或从「歌单」打开已保存的列表。')
   info.textContent=parts.join(' · ')
   info.title=info.textContent
   renderReport(s.report)
@@ -826,11 +895,10 @@ for(const chip of targets){
     chip.ariaPressed=String(previous!=='true')
     savingModes=true
     controls()
-    status.textContent='正在保存…'
+    status.textContent=''
     try{
       const res=await fetch('/search-modes',{method:'PUT',body:JSON.stringify(selectedModes())})
       if(!res.ok)throw Error()
-      status.textContent='已保存'
     }catch{
       chip.ariaPressed=previous
       status.textContent='保存失败，请重试。'
@@ -897,8 +965,8 @@ async function refresh(){
     serverScanning=s.scanning
     syncDownloadMode()
     folders=s.folders
-    $('#count').textContent=s.scanning?'扫描中…':automatic?s.localCount+' 个谱面集':'手动标记'
-    $('#localError').textContent=s.scanError
+    $('#count').textContent=s.scanning?'扫描中…':''
+    $('#localError').textContent=scanning||serverScanning||$('#scanStatus').textContent?'':s.scanError
     library=s.library
     task=s.busy
     pause.textContent=s.paused?'继续':'暂停'

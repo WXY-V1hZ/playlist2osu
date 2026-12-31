@@ -230,7 +230,6 @@ func (a *App) state(r *http.Request) any {
 	out["scanError"] = a.scanError
 	out["searchModes"] = a.searchModes
 	out["automatic"] = a.local.automatic()
-	out["localCount"] = len(a.local.IDs)
 	if v != a.version {
 		since = 0
 		out["list"] = a.list

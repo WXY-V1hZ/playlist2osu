@@ -39,7 +39,7 @@
 
 ## 本地谱面
 
-在「设置」选择「本地谱面」，开启「自动检测已下载」即可立即扫描。目录留空时自动查找，也可填写一个或两个客户端的绝对路径。扫描成功后，每次启动会在后台自动更新，运行中可点击「保存并扫描」。关闭开关后停止自动扫描，保留路径与索引。首次使用默认手动模式，已配置过扫描目录的旧版本用户沿用自动模式。
+在「设置」选择「本地谱面」，开启「自动检测已下载」即可立即扫描。目录留空时自动查找，也可填写一个或两个客户端的绝对路径。扫描成功后，每次启动会在后台自动更新，运行中可点击「已下载」旁的 ↻ 刷新本地谱面，修改目录后点击「保存并扫描」。关闭开关后停止自动扫描，保留路径与索引。首次使用默认手动模式，已配置过扫描目录的旧版本用户沿用自动模式。
 
 - stable 读取安装目录下最新用户配置中的 `BeatmapDirectory`，默认使用 `Songs`。也可直接填写谱面目录。Windows 会检查常见安装位置，其他平台会尝试 Wine 等常见路径。
 - lazer 检查 Windows 的 `%APPDATA%/osu`、macOS 的 `~/Library/Application Support/osu` 或 Linux 的 `~/.local/share/osu` 等位置，支持 `storage.ini` 的 `FullPath`。可直接填写数据目录或 `files` 目录。扫描读取哈希文件中的谱面元数据，不查询 Realm，尚未清理的已删除文件可能仍被识别。
@@ -48,11 +48,11 @@
 
 ## 下载
 
-| v0.3.0 | x64 | ARM64 |
+| v0.3.1 | x64 | ARM64 |
 |---|---|---|
-| Windows | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-windows-amd64.exe) | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-windows-arm64.exe) |
-| Linux | [下载 x64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-linux-amd64) | [下载 ARM64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-linux-arm64) |
-| macOS | [下载 Intel 版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-macos-amd64) | [下载 Apple 芯片版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.0/playlist2osu-v0.3.0-macos-arm64) |
+| Windows | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.1/playlist2osu-v0.3.1-windows-amd64.exe) | [下载 .exe](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.1/playlist2osu-v0.3.1-windows-arm64.exe) |
+| Linux | [下载 x64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.1/playlist2osu-v0.3.1-linux-amd64) | [下载 ARM64](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.1/playlist2osu-v0.3.1-linux-arm64) |
+| macOS | [下载 Intel 版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.1/playlist2osu-v0.3.1-macos-amd64) | [下载 Apple 芯片版](https://github.com/WXY-V1hZ/playlist2osu/releases/download/v0.3.1/playlist2osu-v0.3.1-macos-arm64) |
 
 将程序放在可写目录中运行，浏览器会自动打开。首次使用可直接输入歌单链接开始匹配。
 
